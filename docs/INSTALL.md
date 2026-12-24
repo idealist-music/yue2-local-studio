@@ -15,6 +15,8 @@ Run `./setup.sh` for an interactive choice: app only, normal YuE2 generation, or
 
 ## 1. App and normal generation
 
+When reusing YuE, run `./setup.sh --doctor`. It checks the worker interface using the configured Python and reports the imported module, its source hash, and whether it matches the nearby checkout. A checkout update can leave an older runtime in the venv under the same version number. See the [compatibility record](YUE_COMPATIBILITY.md) for the checked revisions and how to select another existing environment.
+
 The app uses its own `.venv` and `requirements.txt`. Install Python 3.10 or later with `venv` and `pip` first. On Ubuntu, an administrator can install `python3`, `python3-venv`, `python3-pip`, and `git` using the distribution package manager. The installer itself makes no system changes.
 
 For YuE2, the installer clones the [official YuE repository](https://github.com/multimodal-art-projection/YuE) at the `yue2-v0.1.6` release tag into the external directory, creates a dedicated venv, and runs the official `python -m pip install .` from that checkout. The [YuE generation guide](https://github.com/multimodal-art-projection/YuE/blob/main/docs/generation.md) uses Python 3.12; its package metadata accepts Python 3.10+. The installer prefers `python3.12` if available and otherwise uses `python3`; the recorded working environment used Python 3.10, `yue2-infer` 0.1.6, PyTorch 2.10.0 with a CUDA 12.8 wheel, and Transformers 4.57.6. Check the installed PyTorch build against the [official PyTorch selector](https://pytorch.org/get-started/locally/) and your driver; `pip install .` alone does not prove CUDA works.

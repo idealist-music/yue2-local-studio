@@ -85,13 +85,15 @@ class Covers:
             db.execute("INSERT INTO covers VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
                        (data["id"], dumps(data)))
 
-    def create(self, *, source=None, abc=None, audio=None, preview=None, filename=None, audio_info=None):
+    def create(self, *, source=None, abc=None, audio=None, preview=None, filename=None, audio_info=None,
+               original_abc=None):
         cover_id = uuid.uuid4().hex
         directory = self.directory(cover_id)
         directory.mkdir()
-        if abc is not None:
-            # Keep raw source even when it needs manual correction to native ABC.
-            (directory / "original.abc").write_bytes(abc.encode())
+        original = abc if original_abc is None else original_abc
+        if original is not None:
+            # Preserve the original UTF-8 bytes, including any BOM and line endings.
+            (directory / "original.abc").write_bytes(original.encode())
         if audio:
             shutil.copyfile(audio, directory / ("source" + Path(audio).suffix.lower()))
         if preview:
@@ -100,10 +102,12 @@ class Covers:
                 "title": (source["title"] if source else filename or "")[:180],
                 "style": source["style"] if source else "", "lyrics": source["lyrics"] if source else "",
                 "seed": source["seed"] if source else "", "cot": "melody", "cfg_scale": source.get("cfg_scale") if source else None,
-                "original_abc": abc, "abc": abc or "", "warnings": [], "revision": 0,
+                "original_abc": original, "abc": abc or "", "warnings": [], "revision": 0,
                 "audio_name": "source" + Path(audio).suffix.lower() if audio else None,
                 "filename": filename, "audio_info": audio_info, "transcription": None}
         data["source_conditions"] = {k: source[k] for k in ("title", "style", "lyrics", "seed", "cot")} if source else None
+        if original_abc is not None:
+            data["abc_trailing_blank_lines_removed"] = abc != original_abc.removeprefix("\ufeff")
         if audio:
             digest = hashlib.sha256()
             with Path(audio).open("rb") as stream:
@@ -261,11 +265,19 @@ def register_cover_routes(app, config, queue, get_job, public_job, submit):
             def finish_upload():
                 if suffix == ".abc":
                     try:
-                        abc = path.read_bytes().decode("utf-8-sig")
+                        original = path.read_bytes().decode("utf-8")
                     except UnicodeError as exc:
                         raise HTTPException(422, "ABCはUTF-8で保存してください") from exc
-                    prepared(abc, "melody")
-                    return covers.public(covers.create(abc=abc, filename=Path(filename).name))
+                    lines = original.removeprefix("\ufeff").splitlines(keepends=True)
+                    # A blank line after the last group can be emitted by ACE Music.
+                    # Keep all other lines byte-for-byte and let the official helper
+                    # reject any incomplete groups or unsupported notation.
+                    while lines and not lines[-1].strip(" \t\r\n"):
+                        lines.pop()
+                    abc = "".join(lines)
+                    prepared(abc, "full")
+                    return covers.public(covers.create(
+                        abc=abc, original_abc=original, filename=Path(filename).name))
                 preview = Path(temp) / "preview.wav"
                 try:
                     proc = subprocess.run([config.python, "-B", str(ROOT / "audio_probe.py"), str(path), str(preview)],

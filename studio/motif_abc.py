@@ -7,6 +7,7 @@ notation is rejected instead of being guessed at.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from fractions import Fraction
 
@@ -273,7 +274,8 @@ def validate(abc, covers, *, base_abc=None, lyrics="", declared=None):
     score = tools.parse_abc(abc)
     if not any(v.notes for v in score.voices.values()):
         raise ValueError("ABCに音符がありません")
-    report = tools.report(score)
+    # Use the same exact Fraction-to-string representation as the official CLI.
+    report = json.loads(json.dumps(tools.report(score), default=tools.json_value))
     result = {"valid": True, "report": report, "estimated_seconds": float(report.get("nominal_duration_seconds", 0) or 0),
               "warnings": []}
     if base_abc is not None:

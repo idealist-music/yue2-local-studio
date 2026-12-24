@@ -14,6 +14,8 @@ Audio uploads are limited to 100 MiB, 0.1 seconds to 20 minutes, one or two chan
 
 ## ABC behavior
 
+For uploads such as ACE-Music v1 Flash exports, the editor copy omits trailing blank lines and the original is preserved byte-for-byte. The official helper still validates the voice definitions, comments, bars, and notation. Validation errors identify the unsupported input.
+
 The app calls the official YuE helper `skills/yue2-music/scripts/abc_tools.py` in read-only mode. It supports the helper's YuE2-native two-voice ABC format. For `melody`, it removes supported chord symbols while preserving the Vocal and Ins parts; `full` passes edited ABC unchanged. Cover jobs do not support `off`. Unsupported ABC syntax is rejected for correction rather than guessed at. Notation checks do not guarantee that the generated audio will reproduce a melody, voice, or waveform exactly.
 
 Configure `abc_tools` in `config.local.json` if the helper is not at the location derived from the YuE Python environment. The helper is not included in this tree; obtain it from the official YuE distribution and review its terms.

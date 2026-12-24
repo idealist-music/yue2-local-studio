@@ -75,11 +75,19 @@ class SetupAssistantTests(unittest.TestCase):
         def no_confirmation(*args):
             raise AssertionError("existing environment must not be changed")
         installer.confirm = no_confirmation
-        with patch.object(setup, "python_probe", return_value={"python": [3, 10, 12], "packages": {"yue2-infer": "0.1.6"}}):
+        runtime = {"version": "0.1.6", "module": "/test/yue2/pipeline.py",
+                   "runtime_sha256": "test", "checkout_matches": False}
+        with patch.object(setup, "python_probe", return_value={"python": [3, 10, 12], "packages": {"yue2-infer": "0.1.6"}}), \
+             patch.object(setup, "probe", return_value=(runtime, runtime["module"])):
             self.assertEqual(installer.yue_stage(), python)
         self.assertEqual(installer.commands, [])
         self.assertEqual(installer.proposals["abc_tools"], str(helper))
         self.assertEqual(installer.proposals["model"], str(external / "YuE2-3B"))
+        with patch.object(setup, "python_probe", return_value={"python": [3, 10, 12], "packages": {"yue2-infer": "0.1.6"}}), \
+             patch.object(setup, "probe", return_value=(None, "missing API")):
+            with self.assertRaisesRegex(RuntimeError, "worker API check failed"):
+                installer.yue_stage()
+        self.assertEqual(installer.commands, [])
 
     def test_clone_uses_only_official_yue_source_and_external_destination(self):
         external = self.root / "external"

@@ -50,7 +50,7 @@ The observed environment was:
 
 | Component | Verified version/revision | Purpose | Official source and terms |
 |---|---|---|---|
-| `yue2-infer` | 0.1.6 | YuE2 inference code | [YuE source](https://github.com/multimodal-art-projection/YuE), [package metadata](https://github.com/multimodal-art-projection/YuE/blob/main/pyproject.toml), [LICENSE](https://github.com/multimodal-art-projection/YuE/blob/main/LICENSE), [NOTICE](https://github.com/multimodal-art-projection/YuE/blob/main/NOTICE) |
+| `yue2-infer` | 0.1.6. See [compatibility record](YUE_COMPATIBILITY.md) for the installed source and checked checkout commits. | YuE2 inference code | [YuE source](https://github.com/multimodal-art-projection/YuE), [package metadata](https://github.com/multimodal-art-projection/YuE/blob/main/pyproject.toml), [LICENSE](https://github.com/multimodal-art-projection/YuE/blob/main/LICENSE) |
 | PyTorch | 2.10.0+cu128; CUDA runtime 12.8 | Tensor/GPU runtime | [PyTorch](https://pytorch.org/), [license and third-party notices](https://github.com/pytorch/pytorch/blob/main/LICENSE) |
 | Transformers | 4.57.6 | Model framework | [Transformers source and license](https://github.com/huggingface/transformers) |
 | `huggingface_hub` | 0.36.2 | Model repository access | [Hugging Face Hub source and license](https://github.com/huggingface/huggingface_hub) |

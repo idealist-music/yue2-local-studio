@@ -29,7 +29,7 @@ YuE推論はアプリとは別のPython環境で実行します。アプリ本�
 
 | コンポーネント | 動作確認版・revision | 用途 | 公式配布元・条件 |
 |---|---|---|---|
-| `yue2-infer` | 0.1.6 | YuE2推論コード | [YuEソース](https://github.com/multimodal-art-projection/YuE)、[パッケージ定義](https://github.com/multimodal-art-projection/YuE/blob/main/pyproject.toml)、[LICENSE](https://github.com/multimodal-art-projection/YuE/blob/main/LICENSE)、[NOTICE](https://github.com/multimodal-art-projection/YuE/blob/main/NOTICE) |
+| `yue2-infer` | 0.1.6。インストール済みコードと確認したチェックアウトのコミットは[互換性記録](YUE_COMPATIBILITY.ja.md)を参照。 | YuE2推論コード | [YuEソース](https://github.com/multimodal-art-projection/YuE)、[パッケージ定義](https://github.com/multimodal-art-projection/YuE/blob/main/pyproject.toml)、[LICENSE](https://github.com/multimodal-art-projection/YuE/blob/main/LICENSE) |
 | PyTorch | 2.10.0+cu128、CUDAランタイム12.8 | テンソル・GPU実行環境 | [PyTorch](https://pytorch.org/)、[ライセンスと第三者通知](https://github.com/pytorch/pytorch/blob/main/LICENSE) |
 | Transformers | 4.57.6 | モデルフレームワーク | [Transformersソースとライセンス](https://github.com/huggingface/transformers) |
 | `huggingface_hub` | 0.36.2 | モデルリポジトリへのアクセス | [Hugging Face Hubソースとライセンス](https://github.com/huggingface/huggingface_hub) |

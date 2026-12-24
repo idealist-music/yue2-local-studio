@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 
+from studio.yue_runtime import describe, probe
+
 APP = Path(__file__).resolve().parent
 YUE_URL = "https://github.com/multimodal-art-projection/YuE.git"
 YUE_TAG = "yue2-v0.1.6"
@@ -194,12 +196,12 @@ def report(app=APP, config_path=None):
 
     yue_python = config.get("python")
     yue_probe = python_probe(yue_python)
-    yue_version = (yue_probe or {}).get("packages", {}).get("yue2-infer")
     yue_root = Path(yue_python).parent.parent.parent if yue_python else None
     abc = Path(config.get("abc_tools")) if config.get("abc_tools") else (yue_root / "skills/yue2-music/scripts/abc_tools.py" if yue_root else None)
     model, vae = config.get("model"), config.get("vae")
     print("\n[Normal generation / 通常生成]")
-    print(f"{'OK' if yue_version == '0.1.6' else 'MISSING'} yue2-infer 0.1.6: {yue_python or 'not configured'} ({yue_version or 'not found'})")
+    yue_api, api_detail = probe(yue_python, yue_root)
+    print(describe(yue_api, api_detail))
     if yue_probe:
         print(f"{'OK' if yue_probe['python'] >= [3, 10] else 'MISSING'} YuE Python >=3.10: {'.'.join(map(str, yue_probe['python']))}")
     print(f"{'OK' if abc and abc.is_file() else 'MISSING'} official abc_tools.py: {abc or 'not configured'}")
@@ -237,7 +239,7 @@ def report(app=APP, config_path=None):
     print(f"{'OK' if ffmpeg['ok'] else 'MISSING'} Motif /usr/bin/ffmpeg 6.1 + shared libraries: {ffmpeg['version'] or 'not executable'}; ldd={ffmpeg['libraries']}; PATH={ffmpeg['on_path']}")
     if not ffmpeg["ok"]:
         print("  Motif clipping cannot run. Cover transcription does not call this fixed path, but the official SheetSage2 audio stack may also require FFmpeg 6.1.")
-    normal_ok = bool(app_ok and yue_version == "0.1.6" and yue_probe and yue_probe["python"] >= [3, 10] and
+    normal_ok = bool(app_ok and yue_api and yue_probe and yue_probe["python"] >= [3, 10] and
                      abc and abc.is_file() and model_ok and vae_ok and torch_ok and audio_ok)
     sheet_ok = bool(import_ok and distinct and sheet_probe and sheet_probe["python"][:2] in ([3, 10], [3, 11]) and
                     weight_snapshot(sheet_model, merged=True))
@@ -362,14 +364,16 @@ class Installer:
         if yue_info.get("python", [0, 0])[:2] < [3, 10]:
             raise RuntimeError("YuE2 Python must be 3.10 or newer; existing venv was not changed")
         installed = yue_info.get("packages", {}).get("yue2-infer")
-        if installed and installed != "0.1.6":
-            raise RuntimeError(f"Existing YuE2 environment is version {installed}; review it manually, no upgrade was attempted")
         if not installed:
             if not self.confirm(f"{root} (official pyproject.toml)", venv_dir,
                                 "several GiB; PyTorch CUDA wheels are large", "python -m pip install . in the YuE2 venv"):
                 return None
             protect_write_target(venv_dir)
             self.execute([str(python), "-m", "pip", "install", "."], cwd=root)
+        yue_api, api_detail = probe(python, root)
+        print(describe(yue_api, api_detail))
+        if not yue_api:
+            raise RuntimeError("YuE2 worker API check failed. Review the configured Python environment.")
         self.proposals.update(python=str(python), abc_tools=str(abc))
         hf = python.parent / "hf"
         for repo, revision, folder, size, key in ((YUE_MODEL[0], YUE_MODEL[1], "YuE2-3B", "about 8-10 GiB", "model"),

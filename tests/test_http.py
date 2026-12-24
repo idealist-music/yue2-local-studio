@@ -10,7 +10,7 @@ import uuid
 
 from fastapi.testclient import TestClient
 from studio.app import create_app
-from studio.config import load_config
+from studio.config import ROOT, load_config
 from studio.storage import Store
 from studio.queue import Queue
 
@@ -18,7 +18,7 @@ from studio.queue import Queue
 class HTTPTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="studio-http-")
-        self.config = replace(load_config(), data_dir=Path(self.temp.name), engine="test",
+        self.config = replace(load_config(ROOT / "config.example.json"), data_dir=Path(self.temp.name), engine="test",
                               allowed_hosts=("testserver", "localhost", "127.0.0.1"))
 
     def tearDown(self):

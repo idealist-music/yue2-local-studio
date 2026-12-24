@@ -15,6 +15,8 @@
 
 ## 1. アプリ本体と通常生成
 
+既存のYuEを使う場合は `./setup.sh --doctor` を実行してください。設定中のPythonでワーカーAPIを検査し、インポート先、コードのハッシュ、近くにあるチェックアウトとの一致を表示します。ソースだけを更新すると、同じ版番号の古い実装がvenvに残ることがあります。確認したrevisionと、別の既存環境を選ぶ手順は[互換性記録](YUE_COMPATIBILITY.ja.md)を参照してください。
+
 先にPython 3.10以上、`venv`、`pip`を用意します。Ubuntuでは管理者がディストリビューションのパッケージ管理機能で `python3`、`python3-venv`、`python3-pip`、`git` を導入できます。アプリ用の `.venv` と `requirements.txt` の導入はスクリプトが確認後に実施します。
 
 YuE2では[公式YuEリポジトリ](https://github.com/multimodal-art-projection/YuE)の `yue2-v0.1.6` タグを指定した外部ディレクトリへ複製し、専用venvで公式の `python -m pip install .` を実行します。[公式生成ガイド](https://github.com/multimodal-art-projection/YuE/blob/main/docs/generation.md)はPython 3.12で説明しています。パッケージ定義はPython 3.10以上で、当方の動作確認環境はPython 3.10、`yue2-infer` 0.1.6、PyTorch 2.10.0（CUDA 12.8ビルド）、Transformers 4.57.6です。スクリプトは利用可能なら `python3.12`、なければ `python3` を選びます。導入したPyTorchとGPUドライバーの組み合わせは[PyTorch公式の選択ページ](https://pytorch.org/get-started/locally/)で確認してください。

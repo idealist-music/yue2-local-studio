@@ -2,7 +2,6 @@
 """Persistent YuE2 worker. Only the existing YuE environment imports model packages."""
 from __future__ import annotations
 
-import importlib.metadata
 import json
 import os
 from pathlib import Path
@@ -17,6 +16,7 @@ os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
 sys.stdout = sys.stderr
 
 from studio.storage import write_json
+from studio.yue_runtime import installed_runtime
 
 CANCELLED = threading.Event()
 ACTIVE = False
@@ -120,6 +120,7 @@ def main():
     initial = json.loads(sys.stdin.readline())
     runtime = initial["runtime"]
     try:
+        runtime_info = installed_runtime()
         from yue2 import YuE2Pipeline
         import soundfile as sf
         import torch
@@ -128,7 +129,8 @@ def main():
                   "cache_dir": runtime.get("cache_dir"), "progress": True}
         pipe = YuE2Pipeline.from_pretrained(runtime["model"], vae=runtime["vae"], **kwargs)
         emit("ready", pid=os.getpid(), pipeline_loads=1, python=sys.version.split()[0],
-             yue2=importlib.metadata.version("yue2-infer"), torch=torch.__version__,
+             yue2=runtime_info["version"], yue2_module=runtime_info["module"],
+             runtime_sha256=runtime_info["runtime_sha256"], torch=torch.__version__,
              model=str(pipe.model_dir), vae=str(pipe.vae_dir), device=str(pipe.device))
         for line in sys.stdin:
             if CANCELLED.is_set():
@@ -153,6 +155,7 @@ def main():
                     if not score.is_file() or not score.read_text(encoding="utf-8").strip():
                         raise RuntimeError("plan_invalid")
                     write_json(output.parent / "plan-receipt.json", {"pid": os.getpid(), "pipeline_loads": 1,
+                                                                       "yue2_runtime": runtime_info,
                                                                        "request": {"style": message["style"], "lyrics": message["lyrics"], "cot": "full", "seed": int(message["seed"])}})
                     emit("plan_completed", job_id, truncated=False)
                     del plan
@@ -169,7 +172,7 @@ def main():
                 # Read the actual saved audio, never an estimated/requested duration.
                 info = sf.info(output / "audio.flac")
                 receipt = {"duration": info.frames / info.samplerate, "truncated": song.truncated,
-                           "pid": os.getpid(), "pipeline_loads": 1}
+                           "pid": os.getpid(), "pipeline_loads": 1, "yue2_runtime": runtime_info}
                 write_json(output.parent / "worker-receipt.json", receipt)
                 emit("completed", job_id, **receipt)
                 del song

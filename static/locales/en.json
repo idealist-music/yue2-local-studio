@@ -93,6 +93,7 @@
     "音源から採譜する": "Transcribe from audio",
     "素材を選択してください": "Choose a source",
     "2 · ABCを確認・編集": "2 · Review and edit ABC",
+    "末尾の空行を除いて読み込みました。元ABCはそのまま保存しています。": "Trailing blank lines were removed on import. The original ABC was saved intact.",
     "元ABCは変更せず保管します": "The original ABC is preserved",
     "採譜結果またはアップロードしたABC": "Transcription result or uploaded ABC",
     "元ABC ↓": "Original ABC ↓",

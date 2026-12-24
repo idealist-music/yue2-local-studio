@@ -1,5 +1,4 @@
 """Motif Song API and project storage."""
-from __future__ import annotations
 
 import asyncio
 import hashlib
@@ -35,6 +34,7 @@ def register_motif_routes(app, config, queue, get_job, public_job, submit):
     from .app import JSONModel, Submission
     store = queue.store
 
+    # FastAPI needs concrete annotations for these local request models.
     class Source(JSONModel):
         source_job_id: StrictStr = Field(pattern=r"^[0-9a-f]{32}$")
         submission_key: StrictStr = Field(min_length=16, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
@@ -241,7 +241,10 @@ def register_motif_routes(app, config, queue, get_job, public_job, submit):
         data = project(motif_id)
         if data["revision"] != body.expected_revision or data.get("stage", {}).get("plan", {}).get("status") != "awaiting_review":
             raise HTTPException(409, "基本プランの確認が必要です")
-        data = queue.motifs.prepare(data, section=body.section, voice=body.voice, transform=body.transform, seed=body.seed)
+        try:
+            data = queue.motifs.prepare(data, section=body.section, voice=body.voice, transform=body.transform, seed=body.seed)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
         return public(data)
 
     @app.post("/api/motifs/{motif_id}/validate")
