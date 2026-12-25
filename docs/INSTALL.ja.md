@@ -1,8 +1,38 @@
-# Linux／WSL2 Ubuntuへの導入
+# Windows／Linux／WSL2 Ubuntuへの導入
 
 [English](INSTALL.md) · [外部依存物の版と条件](EXTERNAL_DEPENDENCIES.ja.md)
 
-`./setup.sh` は対話形式で「アプリのみ」「YuE2通常生成まで」「SheetSage2を使うCover・Motifまで」を選べます。取得・導入の前に、配布元・導入先・容量目安・作業内容を示して確認します。`./setup.sh --doctor` は環境を変更せず、段階ごとに `OK`／`MISSING`／`MANUAL` を表示します。インストーラーは `sudo`、`apt`、システム領域への書き込みをしません。既存の `config.local.json`、モデル、完成済みvenvは上書きしません。ダウンロードが中断した場合は原因を解消して同じ段階を再実行します。外部ファイルはアプリのディレクトリ外に置いてください。
+<a id="windows-native"></a>
+
+## Windowsネイティブ
+
+64ビット版Python 3.11を用意します。セットアップでYuEを複製する場合はGit for Windowsも用意します。既存のYuEソースは `--yue-dir` で指定できます。CUDA利用には対応するNVIDIAドライバーとMicrosoft Visual C++ v14再頒布可能パッケージ（x64）を用意してください。新規YuE用venvにはPyTorch 2.10.0のCUDA 12.8版を導入します。SheetSage2はPython 3.10または3.11とPyTorch／TorchAudio 2.8.0のCUDA 12.6版を別venvで使います。 [Windows版Python](https://docs.python.org/3.11/using/windows.html) · [PyTorch公式ホイール](https://pytorch.org/get-started/previous-versions/) · [Visual C++再頒布可能パッケージ](https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist/) · [NVIDIA Windowsガイド](https://docs.nvidia.com/cuda/cuda-installation-guide-microsoft-windows/)
+
+`py -0p` に新しい版しか表示されない場合は、3.11を追加するか、準備済み64ビットPythonの実行ファイルを `STUDIO_SETUP_PYTHON` に指定します。SheetSage2のvenvを別のPythonから作る場合は `--sheet-python "D:/Python311/python.exe"` を指定できます。
+
+```powershell
+.\setup.bat --stage app
+.\setup.bat --stage yue --external-dir "D:/Music Tools" --update-config
+.\setup.bat --stage cover --external-dir "D:/Music Tools" --ffmpeg "D:/FFmpeg/bin/ffmpeg.exe" --update-config
+.\setup.bat --doctor
+.\run.bat
+```
+
+必要な段階を選んでください。アプリ、YuE、SheetSage2のvenvはそれぞれ `Scripts/python.exe` を使います。既存環境とローカルモデルは再利用します。WindowsでYuEを新規取得する場合は、旧v0.1.6タグ以降のCUDA attention修正を含む `1116bea76032bee5668e5f097294d082fa0b84f0` を選びます。 [YuEのWindows検証記録](https://github.com/multimodal-art-projection/YuE/blob/main/docs/hardware.md) · [公式のWindows課題](https://github.com/multimodal-art-projection/YuE/issues/221)
+
+音源採譜には、対応DLLが `ffmpeg.exe` と同じフォルダにある共有ライブラリ付きFFmpeg 6.1.xを使います。絶対パスを `--ffmpeg` またはJSON設定に指定してください。セットアップでは実行ファイルと必要なDLLを確認します。`setup.bat --load-check sheet` でモデルのロードも確認できます。 [FFmpeg公式配布](https://ffmpeg.org/download.html) · [SheetSage2公式手順](https://huggingface.co/m-a-p/SheetSage2)
+
+Windows x64／Python 3.11.9で、アプリ導入、Edgeでのアップロード、GPU不要のAPI操作を確認しました。検証機ではPyTorch 2.10.0+cu128の導入後、単独の `import torch` が `c10.dll` 読み込み時に `WinError 1114` となりました。Visual C++ランタイムとドライバーを確認し、`setup.bat --doctor` と `setup.bat --load-check yue` を実行してください。ロードに成功したら、短い公式サンプルを生成して曲詳細の設定とFLACを確認します。WindowsでのGPU生成とSheetSage2の実採譜は実機の通し検証が残っています。 [PyTorch Windows FAQ](https://docs.pytorch.org/docs/stable/notes/windows.html)
+
+`run.bat` はCtrl+Cで終了します。コマンドプロンプトから確認が出た場合は終了を確定してください。待機ジョブは画面からキャンセルでき、実行中にアプリを終了したジョブは中断として記録します。OS間でライブラリを移す場合は、双方のアプリを停止し、バックアップを取って `data_dir` 全体をコピーします。依存物は移行先のパスを指定してください。既存の待機ジョブをそのまま実行するには、登録時と実行設定を一致させる必要があります。
+
+## Linux／WSL2
+
+モデルを使わない統合テストは、アプリvenvに `requirements-dev.txt` を導入し、そのPythonで `python -B tests/native_workflows.py <YuEチェックアウト> [ACEファイル]` を実行します。Windowsでも同じテストが使えます。一時ライブラリでCover、ABC／MIDI、Motifのレビューを確認します。
+
+WSL2では、一時ライブラリでCUDA上の短い公式YuEサンプルの生成とFLAC保存を確認し、その音源をMotifのFFmpeg処理で切り出しました。
+
+`./setup.sh` で「アプリのみ」「YuE2通常生成まで」「SheetSage2を使うCover・Motifまで」を選べます。取得・導入の前に、配布元・導入先・容量目安・作業内容を表示して確認します。読み取り専用の `./setup.sh --doctor` で各段階を診断できます。外部ファイルはアプリのディレクトリ外に置いてください。セットアップは既定で既存設定を保持し、`--update-config` を指定した場合は確認・バックアップ後に更新します。
 
 ```bash
 ./setup.sh --stage app
@@ -36,7 +66,7 @@ Hugging Faceがアクセスを拒否した場合は、両モデルの配布ペ�
 
 ## 3. FFmpegとシステム側の確認
 
-**音源からのCover採譜とMotifには、共有ライブラリ付きのFFmpeg 6.1.xが必要です。** 現在の診断は6.1系列だけを認識し、`ldd`による共有ライブラリ確認も行います。静的バイナリや別バージョンは要件を満たしません。Motifの区間切り出しは**`/usr/bin/ffmpeg`を直接実行**するため、PATH上の別の場所に置くだけではMotifの診断を通りません。Coverの音源採譜ではPATHから見つかるFFmpegを確認します。ABC直接入力のCoverではFFmpegを呼びません。実際のパスとライブラリを確認してください。
+**音源採譜には共有ライブラリ付きFFmpeg 6.1.xが必要です。** Motifは切り出しにFFmpeg、採譜にSheetSage2を使います。設定の `ffmpeg` が優先されます。未設定時、Linuxでの切り出しは先に `/usr/bin/ffmpeg` を確認し、採譜はPATHを参照します。実行ファイルと共有ライブラリは次のコマンドで確認できます。
 
 ```bash
 command -v ffmpeg
@@ -45,11 +75,11 @@ ldd /usr/bin/ffmpeg | grep 'not found'
 command -v ffprobe && ffprobe -version
 ```
 
-Ubuntu／WSL2では管理者がディストリビューションのパッケージ管理機能で導入できますが、**Ubuntu 22.04の公式`ffmpeg`パッケージは4.4.2で、この要件を満たしません**（[Jammyの公式パッケージ情報](https://packages.ubuntu.com/jammy/ffmpeg)）。`apt install ffmpeg`だけで6.1になるとは限らないため、導入後に必ず版を確認してください。管理者に、信頼できる共有ライブラリ付きFFmpeg 6.1.xを用意し、Motif用の`/usr/bin/ffmpeg`とCover採譜用のPATHの両方から利用できるようにしてもらってください。パッケージ管理下のファイルを手動で上書きせず、Windowsの`ffmpeg.exe`や静的バイナリも使わないでください。[FFmpeg公式配布・署名情報](https://ffmpeg.org/download.html)を参照してください。
+Ubuntu 22.04の標準パッケージはFFmpeg 4.4.2です。OSに対応した信頼できる共有ライブラリ付き6.1.xを用意し、必要に応じて絶対パスを設定してください。 [Jammyの公式パッケージ情報](https://packages.ubuntu.com/jammy/ffmpeg) · [FFmpeg公式配布](https://ffmpeg.org/download.html)
 
 ## 完了確認
 
-セットアップは各段階の最後に検出したパスを表示します。`config.local.json`がない場合だけ、設定ファイルの作成を提案します。**すでにファイルがある場合（`--stage app`で作った場合を含む）、既存値を保持するため候補を自動追記しません。表示された候補を既存ファイルへ手動で追加・更新してください。** 通常生成とCover／Motifには次のキーが必要です。下記は形式例なので、実際にはセットアップ出力に表示された絶対パスを使ってください。
+セットアップは各段階の最後にパスを表示します。既存設定は手動で反映するか、`--update-config` を指定して確認・バックアップ後に更新します。次はLinuxでの設定例です。
 
 ```json
 {

@@ -60,9 +60,9 @@ def probe(python, checkout=None):
     try:
         root = Path(__file__).resolve().parent.parent
         result = subprocess.run([str(python), "-B", "-m", "studio.yue_runtime", "--probe"],
-                                cwd=root, capture_output=True,
+                                cwd=root, capture_output=True, encoding="utf-8", errors="replace",
                                 text=True, timeout=30, env={**os.environ, "HF_HUB_OFFLINE": "1",
-                                                           "TRANSFORMERS_OFFLINE": "1"})
+                                                           "TRANSFORMERS_OFFLINE": "1", "PYTHONIOENCODING": "utf-8"})
         if result.returncode:
             return None, result.stderr.strip().splitlines()[-1] if result.stderr.strip() else "API probe failed"
         info = json.loads(result.stdout)
@@ -77,7 +77,9 @@ def probe(python, checkout=None):
 
 def describe(info, detail):
     if not info:
-        return f"MISSING YuE2 worker API: {detail}"
+        hint = ("\nCheck the x64 Microsoft Visual C++ Redistributable and PyTorch Windows FAQ in the installation guide."
+                if "WinError" in detail and ".dll" in detail.lower() else "")
+        return f"MISSING YuE2 worker API: {detail}{hint}"
     status = ("" if "checkout_matches" not in info else
               "\nCheckout source: " + ("matches runtime" if info["checkout_matches"]
                                        else "DIFFERS from the imported runtime"))

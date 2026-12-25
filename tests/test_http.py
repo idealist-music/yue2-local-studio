@@ -1,7 +1,7 @@
 """HTTP regression checks; run outside a sandbox that blocks loopback sockets."""
-from dataclasses import replace
 from pathlib import Path
 import tempfile
+import sys
 import threading
 import time
 import unittest
@@ -10,7 +10,7 @@ import uuid
 
 from fastapi.testclient import TestClient
 from studio.app import create_app
-from studio.config import ROOT, load_config
+from studio.config import Config, PIPELINE_DEFAULTS
 from studio.storage import Store
 from studio.queue import Queue
 
@@ -18,8 +18,8 @@ from studio.queue import Queue
 class HTTPTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="studio-http-")
-        self.config = replace(load_config(ROOT / "config.example.json"), data_dir=Path(self.temp.name), engine="test",
-                              allowed_hosts=("testserver", "localhost", "127.0.0.1"))
+        self.config = Config(sys.executable, "test", "test", "cpu", PIPELINE_DEFAULTS, Path(self.temp.name),
+                             engine="test", allowed_hosts=("testserver", "localhost", "127.0.0.1"))
 
     def tearDown(self):
         self.temp.cleanup()

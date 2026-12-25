@@ -4,7 +4,7 @@
 
 ## Create and update the file
 
-Run the setup stages you need and use the absolute paths printed under **Suggested config values**. The installer creates `config.local.json` only if it does not already exist. It does not merge new suggestions into an existing file. Add or update the matching keys manually, preserving settings you already have. You can start with the example when no local file exists:
+Run the setup stages you need and use the absolute paths printed under **Suggested config values**. Setup can create a missing `config.local.json`. For an existing file, edit the matching keys or opt in to a confirmed update with `--update-config`. You can start with the example when no local file exists:
 
 ```bash
 cp config.example.json config.local.json
@@ -16,7 +16,7 @@ Run `./setup.sh --doctor` to check paths and installed components without changi
 
 ## Settings
 
-All paths below are Linux/WSL paths. `python` must point to the YuE2 environment—not the app's `.venv`. YuE and SheetSage2 must use separate Python environments.
+On Windows, use an absolute path such as `D:/Music Tools/YuE/venv/Scripts/python.exe`. Forward slashes work in JSON. If using backslashes, double each one. The `python` setting points to the YuE venv. Use a separate venv for SheetSage2. `setup.bat --update-config` or `setup.sh --update-config` can apply suggested values with confirmation and a backup.
 
 | Key | Required / default | Meaning |
 | --- | --- | --- |
@@ -41,6 +41,7 @@ All paths below are Linux/WSL paths. `python` must point to the YuE2 environment
 | `port` | `7860` | Web server port, integer from 1 to 65535. Keep it consistent with any WSL/Windows port forwarding. |
 | `allowed_hosts` | `["127.0.0.1", "localhost", "[::1]"]` | Allowed HTTP Host names/IP literals. Add the exact hostname or IP used in the browser URL when needed. This is not client-IP filtering or a firewall, and `"*"` is rejected. |
 | `cache_dir` | Optional; unset | Optional model/runtime cache directory passed to the YuE worker. |
+| `ffmpeg` | Optional, absolute path | FFmpeg executable for both audio clipping and transcription. Example `D:/Music Tools/ffmpeg/bin/ffmpeg.exe`. By default, transcription and Windows clipping use PATH. Linux clipping first tries `/usr/bin/ffmpeg`. |
 
 The complete template, including pinned model revisions and the default pipeline options, is in [`config.example.json`](../config.example.json). The internal test-only `engine` setting is not a supported config key.
 
@@ -48,7 +49,7 @@ The complete template, including pinned model revisions and the default pipeline
 
 For normal generation, configure the YuE `python`, `model`, and `vae`. The setup assistant also prints the `abc_tools` path; the app can derive it when that key is `null`.
 
-For audio-to-score transcription, configure both `sheetsage_python` and `sheetsage_model` using the exact values printed by `./setup.sh --stage cover`. SheetSage2 source/model files and its venv are separate from YuE and should remain outside the published app tree. Cover from an uploaded ABC does not require SheetSage2. Motif audio clipping also requires FFmpeg 6.1.x at `/usr/bin/ffmpeg`; see [INSTALL.md](INSTALL.md).
+For audio-to-score transcription, configure both `sheetsage_python` and `sheetsage_model` from setup stage `cover`. Use shared FFmpeg 6.1.x for SheetSage2. An uploaded ABC can be processed without SheetSage2. [Installation guide](INSTALL.md)
 
 Example entries to merge into the existing JSON object (replace placeholders with actual paths):
 

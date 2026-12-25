@@ -1,8 +1,36 @@
-# Install on Linux or WSL2 Ubuntu
+# Install on Windows, Linux, or WSL2 Ubuntu
 
 [日本語](INSTALL.ja.md) · [External versions and terms](EXTERNAL_DEPENDENCIES.md)
 
-Run `./setup.sh` for an interactive choice: app only, normal YuE2 generation, or Cover/Motif transcription. Each clone, package installation, model download, and standalone-model build displays its source, destination, approximate size, and action before asking for confirmation. `./setup.sh --doctor` is read-only and reports `OK`, `MISSING`, or `MANUAL` for each stage. The installer never invokes `sudo` or `apt` and never overwrites `config.local.json`, a model, or an existing complete venv. Stop and rerun the same stage after fixing an interrupted download. Keep the external directory outside this repository.
+## Windows native
+
+Install 64-bit Python 3.11, and Git for Windows if setup needs to clone YuE. A prepared YuE checkout can be supplied with `--yue-dir`. For CUDA, install a supported NVIDIA driver and Microsoft Visual C++ v14 Redistributable (x64). Windows setup installs the CUDA 12.8 PyTorch 2.10.0 wheel for a new YuE environment. SheetSage2 uses Python 3.10 or 3.11 and a separate PyTorch/TorchAudio 2.8.0 CUDA 12.6 environment. [Python on Windows](https://docs.python.org/3.11/using/windows.html) · [PyTorch wheels](https://pytorch.org/get-started/previous-versions/) · [Visual C++ Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/) · [NVIDIA Windows guide](https://docs.nvidia.com/cuda/cuda-installation-guide-microsoft-windows/)
+
+If `py -0p` lists only a newer Python, install 3.11 alongside it or set `STUDIO_SETUP_PYTHON` to the full path of a prepared 64-bit Python executable. For a separate base Python for SheetSage2, pass `--sheet-python "D:/Python311/python.exe"`.
+
+```powershell
+.\setup.bat --stage app
+.\setup.bat --stage yue --external-dir "D:/Music Tools" --update-config
+.\setup.bat --stage cover --external-dir "D:/Music Tools" --ffmpeg "D:/FFmpeg/bin/ffmpeg.exe" --update-config
+.\setup.bat --doctor
+.\run.bat
+```
+
+Choose the stages you need. The app venv, YuE venv, and SheetSage2 venv use `Scripts/python.exe`. Setup reuses existing environments and local weights. For a new Windows YuE checkout it selects `1116bea76032bee5668e5f097294d082fa0b84f0`, which contains the CUDA attention fallback missing from the original v0.1.6 tag. An existing checkout is reused as supplied. [YuE Windows validation](https://github.com/multimodal-art-projection/YuE/blob/main/docs/hardware.md) · [YuE upstream Windows issue](https://github.com/multimodal-art-projection/YuE/issues/221)
+
+For audio transcription, use a shared FFmpeg 6.1.x build with the matching DLLs alongside `ffmpeg.exe`. Configure its absolute path with `--ffmpeg` or in the JSON configuration. Setup verifies the executable and expected DLL files. Run `setup.bat --load-check sheet` to check the installed SheetSage2 model separately. [FFmpeg downloads](https://ffmpeg.org/download.html) · [SheetSage2](https://huggingface.co/m-a-p/SheetSage2)
+
+The Windows app setup, Edge upload, and model-free API workflows were checked on Windows x64 with Python 3.11.9. In the test host, PyTorch 2.10.0+cu128 installed but `import torch` failed with `WinError 1114` while loading `c10.dll`. Check the listed Visual C++ runtime and Windows driver, then run `setup.bat --doctor` and `setup.bat --load-check yue`. If the load succeeds, submit a short official sample and check the current settings and FLAC in Track Details. Windows GPU generation and real SheetSage2 audio transcription still need end-to-end verification. [PyTorch Windows FAQ](https://docs.pytorch.org/docs/stable/notes/windows.html)
+
+Stop `run.bat` with Ctrl+C. Windows Command Prompt may ask for batch termination confirmation. Queued jobs can be cancelled in the UI. Stopping the app interrupts an active worker and preserves the recorded job state. To transfer a library between systems, close both instances, save a backup, copy the whole `data_dir`, and point the receiving installation at the copy. Set the local dependency paths for that system. Retained queued jobs still require the runtime configuration recorded at submission.
+
+## Linux and WSL2
+
+For a model-free integration check, install `requirements-dev.txt` in the app venv and run `python -B tests/native_workflows.py <YuE-checkout> [ACE-file]` with that Python. The same check runs on Windows. It uses a temporary library and tests Cover, ABC/MIDI, and Motif review.
+
+The WSL2 check also rendered a short official YuE example on CUDA, verified its FLAC, and clipped that audio through Motif's FFmpeg stage. The test used a temporary library.
+
+Run `./setup.sh` to choose app only, YuE2 generation, or Cover/Motif transcription. Setup shows the source, destination, approximate size, and action before asking for confirmation. The read-only `./setup.sh --doctor` checks each stage. Keep the external directory outside the repository. Setup preserves the existing config by default and supports confirming a backed-up update with `--update-config`.
 
 ```bash
 ./setup.sh --stage app
@@ -36,7 +64,7 @@ This app's worker directly imports `SheetSage2.modeling_sheetsage2.SheetSage2Mod
 
 ## 3. FFmpeg and system checks
 
-**FFmpeg 6.1.x with shared libraries is required for audio transcription and Motif.** The current diagnostic accepts the 6.1 version family and checks `ldd`; a static binary or another version is not accepted. Motif calls **`/usr/bin/ffmpeg`** specifically, so a 6.1 executable elsewhere on `PATH` will not satisfy the Motif check. Cover transcription checks the FFmpeg executable resolved on `PATH`; ABC-only Cover does not call FFmpeg. Check the actual paths and libraries:
+**Audio transcription requires FFmpeg 6.1.x with shared libraries.** Motif uses FFmpeg for clipping and SheetSage2 for transcription. The configured `ffmpeg` executable takes priority. Without it, Linux clipping tries `/usr/bin/ffmpeg` first, and transcription uses `PATH`. Check the executable and shared libraries with:
 
 ```bash
 command -v ffmpeg
@@ -45,11 +73,11 @@ ldd /usr/bin/ffmpeg | grep 'not found'
 command -v ffprobe && ffprobe -version
 ```
 
-An Ubuntu/WSL2 administrator may use the distribution package manager, but must verify the installed version: Ubuntu 22.04's official `ffmpeg` package is 4.4.2, which does not meet this requirement ([Jammy package details](https://packages.ubuntu.com/jammy/ffmpeg)). Do not assume that `apt install ffmpeg` supplies 6.1. Arrange a trusted, shared-library FFmpeg 6.1.x build and have the administrator make it available at `/usr/bin/ffmpeg` for Motif and on `PATH` for Cover transcription. Do not overwrite package-managed files manually, and do not assume a Windows `ffmpeg.exe` or static build will work. Consult [FFmpeg's official download and signature information](https://ffmpeg.org/download.html).
+Ubuntu 22.04's standard package provides FFmpeg 4.4.2. Obtain a trusted shared-library 6.1.x build for the OS and set its absolute path as needed. [Jammy package details](https://packages.ubuntu.com/jammy/ffmpeg) · [FFmpeg downloads](https://ffmpeg.org/download.html)
 
 ## Finish and optional model load checks
 
-The installer prints detected path suggestions at the end of each stage. It only offers to create `config.local.json` when the file does not exist. **If the file already exists—including one created by `--stage app`—the installer deliberately does not add or replace any values. Manually add/update the suggested paths in the existing file.** Use the exact absolute paths printed by your run; this example shows the keys needed for normal generation and Cover/Motif:
+Setup prints suggested paths at the end of each stage. If you already have a configuration, copy the matching values manually or use `--update-config` to confirm and back up the file before applying them. This example shows the paths for a Linux installation:
 
 ```json
 {

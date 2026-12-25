@@ -3,6 +3,7 @@
   "sheetsage_python": null,
   "sheetsage_model": null,
   "abc_tools": null,
+  "ffmpeg": null,
   "model": "m-a-p/YuE2-3B",
   "vae": "m-a-p/YuE2-Vae",
   "revision": "14fc6c6f146441b1dd6363fcb2e01e82a6914cb7",

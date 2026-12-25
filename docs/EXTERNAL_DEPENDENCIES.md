@@ -104,8 +104,9 @@ and all accompanying notices.
 
 ## FFmpeg, Python, and GPU software
 
-Motif audio clipping invokes `/usr/bin/ffmpeg`; the documented and checked
-setup uses FFmpeg 6.1. FFmpeg is not included. Its applicable licensing can
+Motif audio clipping uses FFmpeg, and the SheetSage2 audio workflow uses FFmpeg
+6.1 with shared libraries. Windows CUDA setup uses the official Windows PyTorch
+wheels. FFmpeg is not included. Its applicable licensing can
 depend on build options and linked components; inspect the exact build and
 vendor notices you install.
 

@@ -1,7 +1,8 @@
-"""Interactive Linux/WSL2 installer and read-only diagnostics (stdlib only)."""
+"""Interactive installer and read-only diagnostics (stdlib only)."""
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -12,10 +13,12 @@ import sys
 import tempfile
 
 from studio.yue_runtime import describe, probe
+from studio.platform_support import WINDOWS, ffmpeg_environment, ffmpeg_executable, venv_executable
 
 APP = Path(__file__).resolve().parent
 YUE_URL = "https://github.com/multimodal-art-projection/YuE.git"
 YUE_TAG = "yue2-v0.1.6"
+YUE_WINDOWS_COMMIT = "1116bea76032bee5668e5f097294d082fa0b84f0"
 SHEET_REPO = "m-a-p/SheetSage2"
 SHEET_REV = "488abe28ef4db3dbb056da19cb49d80f4b14bc61"
 MERT_REPO = "m-a-p/MERT-v2-FullSong"
@@ -27,14 +30,16 @@ SYSTEM_ROOTS = tuple(Path(name) for name in ("/usr", "/etc", "/var", "/lib", "/l
 
 def protect_write_target(path):
     resolved = Path(path).expanduser().resolve()
-    if resolved == Path("/") or any(resolved == root or resolved.is_relative_to(root) for root in SYSTEM_ROOTS):
+    roots = SYSTEM_ROOTS if not WINDOWS else tuple(Path(os.environ[key]).resolve() for key in
+                                                   ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)") if os.environ.get(key))
+    if resolved == Path(resolved.anchor) or any(resolved.is_relative_to(root) for root in roots):
         raise RuntimeError(f"System directory is not an installer destination: {resolved}")
     return resolved
 
 
 def read_json(path):
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return None
 
@@ -51,10 +56,32 @@ def python_probe(path):
               "print(json.dumps({'python':list(sys.version_info[:3]),'packages':found}))\n")
     try:
         result = subprocess.run([str(path), "-B", "-c", script], capture_output=True, text=True,
-                                timeout=15, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+                                timeout=15, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"},
+                                encoding="utf-8", errors="replace")
         return json.loads(result.stdout) if result.returncode == 0 else None
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
+
+
+def windows_python(*versions):
+    """Resolve an already installed interpreter without triggering launcher installs."""
+    if sys.version_info[:2] in versions and sys.maxsize > 2**32:
+        return sys.executable
+    launcher = shutil.which("py")
+    if launcher:
+        try:
+            result = subprocess.run([launcher, "-0p"], capture_output=True, text=True,
+                                    errors="replace", timeout=10)
+            for version in versions:
+                tag = ".".join(map(str, version))
+                for line in result.stdout.splitlines():
+                    match = re.match(rf"\s*-(?:V:)?{re.escape(tag)}(?:\[-64\]|-64)?\s+\*?\s*(.+)$", line)
+                    if match and Path(match[1].strip()).is_file():
+                        return match[1].strip()
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    available = ", ".join(".".join(map(str, version)) for version in versions)
+    raise RuntimeError(f"Install a native 64-bit Windows Python ({available}) or use --sheet-python with its executable path.")
 
 
 def weight_snapshot(path, *, merged=False):
@@ -117,18 +144,21 @@ def sheet_package_for(model, app=APP):
                  (p / "modeling_sheetsage2.py").is_file()), None)
 
 
-def sheet_import_probe(python, package):
+def sheet_import_probe(python, package, ffmpeg=None):
     if not python or package is None:
         return False, "Python or local SheetSage2 package missing"
-    script = ("import inspect,sys\n"
+    script = ("import inspect,os,sys\n"
+              "dll=os.environ.get('STUDIO_FFMPEG_BIN')\n"
+              "handle=os.add_dll_directory(dll) if os.name=='nt' and dll else None\n"
               "sys.path.insert(0,sys.argv[1])\n"
               "from SheetSage2.modeling_sheetsage2 import SheetSage2Model\n"
               "assert 'melody_only' in inspect.signature(SheetSage2Model.transcribe).parameters\n"
               "print('SheetSage2Model import and melody_only OK')\n")
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
+    env = ffmpeg_environment({**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "HF_HUB_OFFLINE": "1",
+                              "TRANSFORMERS_OFFLINE": "1", "PYTHONIOENCODING": "utf-8"}, ffmpeg)
     try:
         run = subprocess.run([str(python), "-B", "-c", script, str(package.parent)],
-                             capture_output=True, text=True, timeout=45, env=env)
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45, env=env)
         return run.returncode == 0, (run.stdout or run.stderr).strip()[-400:]
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, str(exc)
@@ -163,16 +193,20 @@ def gpu_probe():
         return None
 
 
-def ffmpeg_probe(path=Path("/usr/bin/ffmpeg")):
-    info = {"path": str(path), "on_path": shutil.which("ffmpeg"), "version": None,
+def ffmpeg_probe(path=None):
+    info = {"path": str(path) if path else None, "on_path": shutil.which("ffmpeg"), "version": None,
             "libraries": None, "ok": False}
-    if not path.is_file() or not os.access(path, os.X_OK):
+    if not path or not path.is_file() or not os.access(path, os.X_OK):
         return info
     try:
-        result = subprocess.run([str(path), "-version"], capture_output=True, text=True, timeout=10)
-        if result.returncode == 0:
+        result = subprocess.run([str(path), "-version"], capture_output=True, text=True, errors="replace", timeout=10)
+        if result.returncode == 0 and result.stdout:
             info["version"] = result.stdout.splitlines()[0]
-        if shutil.which("ldd"):
+        if WINDOWS:
+            info["libraries"] = all((path.parent / f"{name}-{major}.dll").is_file()
+                                    for name, major in (("avcodec", 60), ("avformat", 60), ("avutil", 58),
+                                                        ("avfilter", 9), ("swresample", 4), ("swscale", 7)))
+        elif shutil.which("ldd"):
             linked = subprocess.run(["ldd", str(path)], capture_output=True, text=True, timeout=10)
             info["libraries"] = "not found" not in linked.stdout and linked.returncode == 0
         info["ok"] = bool(info["version"] and re.search(r"ffmpeg version 6\.1(?:[.\-\s]|$)", info["version"]) and info["libraries"] is True)
@@ -181,10 +215,24 @@ def ffmpeg_probe(path=Path("/usr/bin/ffmpeg")):
     return info
 
 
+def cuda_probe(python):
+    script = ("import torch\n"
+              "available = torch.cuda.is_available()\n"
+              "print(f'wheel CUDA={torch.version.cuda}, available={available}, "
+              "BF16={torch.cuda.is_bf16_supported() if available else False}')\n"
+              "raise SystemExit(0 if available and torch.cuda.is_bf16_supported() else 1)\n")
+    try:
+        result = subprocess.run([str(python), "-B", "-c", script], capture_output=True,
+                                text=True, errors="replace", timeout=30)
+        return result.returncode == 0, (result.stdout or result.stderr).strip()[-400:]
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, str(exc)
+
+
 def report(app=APP, config_path=None):
     config_path = Path(config_path or app / "config.local.json")
     config = read_json(config_path) or {}
-    app_python = app / ".venv" / "bin" / "python"
+    app_python = venv_executable(app / ".venv")
     app_probe = python_probe(app_python)
     app_packages = (app_probe or {}).get("packages", {})
     app_ok = bool(app_probe and app_probe["python"] >= [3, 10] and
@@ -218,15 +266,19 @@ def report(app=APP, config_path=None):
         print(f"{'OK' if audio_ok else 'MISSING'} NumPy/SoundFile/libsndfile for audio_probe.py: {audio_detail}")
     gpu = gpu_probe()
     print(f"{'OK' if gpu else 'MANUAL'} NVIDIA driver/GPU: {gpu or 'nvidia-smi unavailable'}")
-    print("MANUAL BF16 support, CUDA wheel compatibility, and sufficient VRAM: use the commands in INSTALL.md")
+    cuda_required = str(config.get("device", "")).startswith("cuda")
+    cuda_ok, cuda_detail = cuda_probe(yue_python) if torch_ok and cuda_required else (not cuda_required, "not checked")
+    print(f"{'OK' if cuda_ok and cuda_required else 'MANUAL'} PyTorch CUDA/BF16: {cuda_detail}")
 
     sheet_python, sheet_model = config.get("sheetsage_python"), config.get("sheetsage_model")
     sheet_probe = python_probe(sheet_python)
     package = sheet_package_for(sheet_model, app) if sheet_model else None
-    import_ok, import_detail = sheet_import_probe(sheet_python, package) if sheet_probe else (False, "not configured")
     distinct = bool(sheet_python and yue_python and Path(sheet_python).parent.parent.resolve() != Path(yue_python).parent.parent.resolve())
-    ffmpeg = ffmpeg_probe()
-    cover_ffmpeg = ffmpeg_probe(Path(ffmpeg["on_path"])) if ffmpeg["on_path"] else ffmpeg
+    motif_path = ffmpeg_executable(config.get("ffmpeg"), motif=True)
+    cover_path = ffmpeg_executable(config.get("ffmpeg"))
+    import_ok, import_detail = sheet_import_probe(sheet_python, package, cover_path) if sheet_probe else (False, "not configured")
+    ffmpeg = ffmpeg_probe(Path(motif_path) if motif_path else None)
+    cover_ffmpeg = ffmpeg if motif_path == cover_path else ffmpeg_probe(Path(cover_path) if cover_path else None)
     print("\n[Cover + Motif / 追加機能]")
     print(f"{'OK' if sheet_probe and distinct else 'MISSING'} separate SheetSage2 Python: {sheet_python or 'not configured'}")
     if sheet_probe:
@@ -235,17 +287,17 @@ def report(app=APP, config_path=None):
     print(f"{'OK' if import_ok else 'MISSING'} direct class import and melody_only: {import_detail}")
     print(f"{'OK' if weight_snapshot(sheet_model, merged=True) else 'MISSING'} offline merged SheetSage2 snapshot: {sheet_model or 'not configured'}")
     print("MANUAL SheetSage2/MERT access, license and downloaded revision: inspect official sources")
-    print(f"{'OK' if cover_ffmpeg['ok'] else 'MISSING'} Cover audio FFmpeg 6.1 + shared libraries on PATH: {cover_ffmpeg['version'] or 'not executable'}")
-    print(f"{'OK' if ffmpeg['ok'] else 'MISSING'} Motif /usr/bin/ffmpeg 6.1 + shared libraries: {ffmpeg['version'] or 'not executable'}; ldd={ffmpeg['libraries']}; PATH={ffmpeg['on_path']}")
-    if not ffmpeg["ok"]:
-        print("  Motif clipping cannot run. Cover transcription does not call this fixed path, but the official SheetSage2 audio stack may also require FFmpeg 6.1.")
+    print(f"{'OK' if cover_ffmpeg['ok'] else 'MISSING'} Cover audio FFmpeg 6.1 + shared libraries: {cover_path or 'not found'}; {cover_ffmpeg['version'] or 'not executable'}")
+    print(f"{'OK' if ffmpeg['version'] else 'MISSING'} Motif clipping FFmpeg: {motif_path or 'not found'}; {ffmpeg['version'] or 'not executable'}")
+    if not cover_ffmpeg["ok"]:
+        print("  SheetSage2 audio workflow expects FFmpeg 6.1 and shared libraries. Check the installation guide.")
     normal_ok = bool(app_ok and yue_api and yue_probe and yue_probe["python"] >= [3, 10] and
-                     abc and abc.is_file() and model_ok and vae_ok and torch_ok and audio_ok)
+                     abc and abc.is_file() and model_ok and vae_ok and torch_ok and audio_ok and cuda_ok)
     sheet_ok = bool(import_ok and distinct and sheet_probe and sheet_probe["python"][:2] in ([3, 10], [3, 11]) and
                     weight_snapshot(sheet_model, merged=True))
     result = {"app": app_ok, "normal": normal_ok,
               "cover": bool(normal_ok and sheet_ok and cover_ffmpeg["ok"]),
-              "motif": bool(normal_ok and sheet_ok and ffmpeg["ok"])}
+              "motif": bool(normal_ok and sheet_ok and cover_ffmpeg["ok"] and ffmpeg["version"])}
     print("\n[Stage summary / 段階別判定]")
     for key, label in (("app", "Application"), ("normal", "Normal generation"),
                        ("cover", "Cover audio transcription"), ("motif", "Motif")):
@@ -254,7 +306,7 @@ def report(app=APP, config_path=None):
 
 
 class Installer:
-    def __init__(self, app=APP, config_path=None, external=None):
+    def __init__(self, app=APP, config_path=None, external=None, *, update_config=False):
         self.app = Path(app).resolve()
         self.config_path = Path(config_path or self.app / "config.local.json")
         self.config = read_json(self.config_path) or {}
@@ -262,6 +314,7 @@ class Installer:
         if self.external.is_relative_to(self.app):
             raise RuntimeError("External dependencies must be placed outside the application directory")
         self.proposals = {}
+        self.update_config = update_config
 
     def confirm(self, source, target, size, action):
         print(f"\nSource / 取得元: {source}\nDestination / 導入先: {target}\nApproximate space / 容量目安: {size}\nAction / 作業: {action}")
@@ -275,7 +328,7 @@ class Installer:
         subprocess.run(command, cwd=cwd, check=True)
 
     def venv(self, path, python, role):
-        executable = path / "bin/python"
+        executable = venv_executable(path)
         if executable.is_file():
             print(f"Reuse existing {role} venv: {executable}")
             return executable
@@ -294,7 +347,7 @@ class Installer:
         return executable
 
     def app_stage(self):
-        python = self.venv(self.app / ".venv", "python3", "app")
+        python = self.venv(self.app / ".venv", sys.executable if WINDOWS else "python3", "app")
         if python is None:
             return None
         app_info = python_probe(python) or {}
@@ -338,14 +391,19 @@ class Installer:
         if not root.exists():
             if not shutil.which("git"):
                 raise RuntimeError("git is missing; install it manually and retry")
-            if not self.confirm(YUE_URL + " @ " + YUE_TAG, root, "source: tens of MiB; venv: many GiB",
-                                "git clone the official YuE repository at the release tag"):
+            revision = YUE_WINDOWS_COMMIT if WINDOWS else YUE_TAG
+            if not self.confirm(YUE_URL + " @ " + revision, root, "source: tens of MiB; venv: many GiB",
+                                "git clone the official YuE repository"):
                 return None
             protect_write_target(root)
             root.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(prefix="yue-clone-", dir=root.parent) as temporary:
                 candidate = Path(temporary) / "YuE"
-                self.execute(["git", "clone", "--depth", "1", "--branch", YUE_TAG, "--single-branch", YUE_URL, str(candidate)])
+                if WINDOWS:
+                    self.execute(["git", "clone", "--no-checkout", YUE_URL, str(candidate)])
+                    self.execute(["git", "-C", str(candidate), "checkout", "--detach", revision])
+                else:
+                    self.execute(["git", "clone", "--depth", "1", "--branch", revision, "--single-branch", YUE_URL, str(candidate)])
                 if not (candidate / "pyproject.toml").is_file() or not (candidate / "skills/yue2-music/scripts/abc_tools.py").is_file():
                     raise RuntimeError("The cloned YuE repository lacks the required YuE2 files")
                 if root.exists():
@@ -356,7 +414,7 @@ class Installer:
             raise RuntimeError(f"Existing directory is not a usable YuE2 checkout: {root}")
         configured_path = Path(configured) if configured else None
         venv_dir = configured_path.parent.parent if configured_path and configured_path.is_file() and configured_path.is_relative_to(root) else root / "venv"
-        version = "python3.12" if shutil.which("python3.12") else "python3"
+        version = (sys.executable if WINDOWS else ("python3.12" if shutil.which("python3.12") else "python3"))
         python = self.venv(venv_dir, version, "YuE2")
         if python is None:
             return None
@@ -365,17 +423,23 @@ class Installer:
             raise RuntimeError("YuE2 Python must be 3.10 or newer; existing venv was not changed")
         installed = yue_info.get("packages", {}).get("yue2-infer")
         if not installed:
+            existing_torch = yue_info.get("packages", {}).get("torch")
+            if WINDOWS and existing_torch and not matches_pin(existing_torch, "2.10.0"):
+                raise RuntimeError(f"Existing YuE2 venv has PyTorch {existing_torch}; review the environment before installing")
             if not self.confirm(f"{root} (official pyproject.toml)", venv_dir,
                                 "several GiB; PyTorch CUDA wheels are large", "python -m pip install . in the YuE2 venv"):
                 return None
             protect_write_target(venv_dir)
+            if WINDOWS and not existing_torch:
+                self.execute([str(python), "-m", "pip", "install", "torch==2.10.0",
+                              "--index-url", "https://download.pytorch.org/whl/cu128"])
             self.execute([str(python), "-m", "pip", "install", "."], cwd=root)
         yue_api, api_detail = probe(python, root)
         print(describe(yue_api, api_detail))
         if not yue_api:
             raise RuntimeError("YuE2 worker API check failed. Review the configured Python environment.")
         self.proposals.update(python=str(python), abc_tools=str(abc))
-        hf = python.parent / "hf"
+        hf = venv_executable(venv_dir, "hf")
         for repo, revision, folder, size, key in ((YUE_MODEL[0], YUE_MODEL[1], "YuE2-3B", "about 8-10 GiB", "model"),
                                                    (YUE_VAE[0], YUE_VAE[1], "YuE2-Vae", "about 0.6 GiB", "vae")):
             configured_model = self.config.get(key)
@@ -395,10 +459,13 @@ class Installer:
                 self.proposals[key] = str(target)
         return python
 
-    def sheet_stage(self, sheet_python="python3.11"):
-        if not shutil.which(sheet_python) and shutil.which("python3.10"):
-            sheet_python = "python3.10"
+    def sheet_stage(self, sheet_python=None):
         configured = self.config.get("sheetsage_python")
+        if not sheet_python:
+            sheet_python = (configured if configured and Path(configured).is_file() else
+                            windows_python((3, 11), (3, 10)) if WINDOWS else "python3.11")
+        if not WINDOWS and not shutil.which(sheet_python) and shutil.which("python3.10"):
+            sheet_python = "python3.10"
         venv_dir = Path(configured).parent.parent if configured and Path(configured).is_file() else self.external / "sheetsage-venv"
         yue = self.proposals.get("python") or self.config.get("python")
         if yue and venv_dir.resolve() == Path(yue).parent.parent.resolve():
@@ -410,9 +477,10 @@ class Installer:
         if sheet_info.get("python", [0, 0])[:2] not in ([3, 10], [3, 11]):
             raise RuntimeError("SheetSage2 Python must be 3.10 or 3.11; existing venv was not changed")
         configured_model = self.config.get("sheetsage_model")
+        ffmpeg = ffmpeg_executable(self.proposals.get("ffmpeg") or self.config.get("ffmpeg"))
         if weight_snapshot(configured_model, merged=True):
             existing_package = sheet_package_for(configured_model, self.app)
-            import_ok, detail = sheet_import_probe(python, existing_package)
+            import_ok, detail = sheet_import_probe(python, existing_package, ffmpeg)
             if import_ok:
                 print(f"Reuse existing standalone SheetSage2 and local class: {configured_model}")
                 self.proposals.update(sheetsage_python=str(python), sheetsage_model=str(configured_model))
@@ -425,7 +493,7 @@ class Installer:
                 return None
             protect_write_target(venv_dir)
             self.execute([str(python), "-m", "pip", "install", "huggingface-hub==0.36.0"])
-        hf = python.parent / "hf"
+        hf = venv_executable(venv_dir, "hf")
         if not hf.is_file():
             raise RuntimeError(f"Hugging Face CLI is unavailable: {hf}")
         source, mert = self.external / "SheetSage2", self.external / "MERT-v2-FullSong"
@@ -468,7 +536,7 @@ class Installer:
                 self.execute([str(python), "-m", "pip", "install", "torch==2.8.0", "torchaudio==2.8.0",
                               "--index-url", "https://download.pytorch.org/whl/cu126"])
             self.execute([str(python), "-m", "pip", "install", "-r", str(source / "requirements.txt")])
-        import_ok, detail = sheet_import_probe(python, source)
+        import_ok, detail = sheet_import_probe(python, source, ffmpeg)
         if not import_ok:
             raise RuntimeError(f"Direct SheetSage2Model import/melody_only check failed: {detail}")
         merged = Path(self.config.get("sheetsage_model") or self.external / "SheetSage2-standalone")
@@ -486,25 +554,55 @@ class Installer:
     def config_stage(self):
         print("\nSuggested config.local.json values / 設定候補:")
         print(json.dumps(self.proposals, ensure_ascii=False, indent=2))
-        if self.config_path.exists():
+        if self.config_path.exists() and not self.update_config:
             print(f"Existing config was not modified: {self.config_path}")
             return
-        if not self.confirm("config.example.json and detected paths", self.config_path, "<2 KiB",
-                            "create a local config; no credentials or tokens are stored"):
+        existing = self.config_path.exists()
+        template = read_json(self.config_path if existing else self.app / "config.example.json")
+        if not isinstance(template, dict):
+            raise RuntimeError("The configuration is not a valid JSON object")
+        proposals = self.proposals.copy()
+        if WINDOWS and not existing:
+            proposals.setdefault("python", str(venv_executable(self.external / "YuE/venv")))
+        updates = {key: value for key, value in proposals.items() if template.get(key) != value}
+        if existing and not updates:
+            return
+        action = ("back up the local config and update only: " + ", ".join(updates)
+                  if existing else "create a local config; no credentials or tokens are stored")
+        if not self.confirm("detected paths", self.config_path, "a few KiB", action):
             return
         protect_write_target(self.config_path)
-        config = read_json(self.app / "config.example.json")
-        if not isinstance(config, dict):
-            raise RuntimeError("config.example.json is invalid")
-        config.update(self.proposals)
-        self.config_path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.chmod(self.config_path, 0o600)
+        template.update(updates)
+        rendered = json.dumps(template, ensure_ascii=False, indent=2) + "\n"
+        if existing:
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+            backup = self.config_path.with_name(f"{self.config_path.name}.{stamp}.bak")
+            data = self.config_path.read_bytes()
+            if read_json(self.config_path) != self.config:
+                raise RuntimeError("Config changed during setup. Rerun setup to review the new values.")
+            with backup.open("xb") as stream:
+                stream.write(data)
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.config_path.parent,
+                                             delete=False) as stream:
+                stream.write(rendered)
+            try:
+                os.replace(stream.name, self.config_path)
+            finally:
+                Path(stream.name).unlink(missing_ok=True)
+            print(f"Configuration backup: {backup}")
+        else:
+            with self.config_path.open("x", encoding="utf-8") as stream:
+                stream.write(rendered)
+        if not WINDOWS:
+            self.config_path.chmod(0o600)
+            if existing:
+                backup.chmod(0o600)
 
 
 def load_check(kind, app=APP, config_path=None):
-    config = read_json(config_path or app / "config.local.json")
-    if not isinstance(config, dict):
-        raise RuntimeError("Create config.local.json before running a load check")
+    from studio.config import load_config
+
+    config = load_config(config_path or app / "config.local.json")
     print("This loads model weights but does not transcribe audio or generate music.")
     try:
         approved = input("Proceed with the large model load? / モデルを読み込みますか？ [y/N] ").strip().lower()
@@ -513,31 +611,33 @@ def load_check(kind, app=APP, config_path=None):
     if approved not in ("y", "yes"):
         return
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "HF_HUB_OFFLINE": "1",
-           "TRANSFORMERS_OFFLINE": "1", "PYTHONUNBUFFERED": "1"}
+           "TRANSFORMERS_OFFLINE": "1", "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
     if kind == "yue":
-        runtime = {key: config.get(key) for key in ("python", "model", "vae", "device", "pipeline",
-                                                    "revision", "vae_revision", "cache_dir")}
-        process = subprocess.run([config["python"], "-B", "-u", str(app / "worker.py")],
+        runtime = config.runtime()
+        process = subprocess.run([config.python, "-B", "-u", str(app / "worker.py")],
                                  input=json.dumps({"type": "init", "job_id": None, "runtime": runtime}) + "\n",
-                                 capture_output=True, text=True, cwd=app, env=env, timeout=360)
+                                 capture_output=True, text=True, encoding="utf-8", cwd=app, env=env, timeout=360)
         events = [json.loads(line) for line in process.stdout.splitlines() if line.startswith("{")]
         if not any(event.get("type") == "ready" for event in events):
             raise RuntimeError("YuE2 worker load failed: " + process.stderr[-1000:])
         print("OK YuE2 worker reached ready; no generation was run")
     else:
-        model = config.get("sheetsage_model")
+        model = config.sheetsage_model
         package = sheet_package_for(model, app) if model else None
         if not package:
             raise RuntimeError("Local SheetSage2 Python package not found")
-        script = ("import inspect,sys\n"
+        script = ("import inspect,os,sys\n"
+                  "dll=os.environ.get('STUDIO_FFMPEG_BIN')\n"
+                  "handle=os.add_dll_directory(dll) if os.name=='nt' and dll else None\n"
                   "sys.path.insert(0,sys.argv[1])\n"
                   "from SheetSage2.modeling_sheetsage2 import SheetSage2Model\n"
                   "model=SheetSage2Model.from_pretrained(sys.argv[2],local_files_only=True).eval()\n"
                   "assert 'melody_only' in inspect.signature(model.transcribe).parameters\n"
                   "print('OK standalone model loaded with direct class and melody_only')\n")
-        result = subprocess.run([config["sheetsage_python"], "-B", "-c", script,
+        result = subprocess.run([config.sheetsage_python, "-B", "-c", script,
                                  str(package.parent), str(model)], capture_output=True, text=True,
-                                cwd=app, env=env, timeout=360)
+                                cwd=app, env=ffmpeg_environment(env, ffmpeg_executable(config.ffmpeg)), timeout=360,
+                                encoding="utf-8", errors="replace")
         if result.returncode:
             raise RuntimeError("SheetSage2 standalone load failed: " + result.stderr[-1000:])
         print(result.stdout.strip())
@@ -550,6 +650,9 @@ def main():
     parser.add_argument("--external-dir", type=Path, help="external directory for source and models")
     parser.add_argument("--yue-dir", type=Path, help="reuse or clone the YuE directory")
     parser.add_argument("--config", type=Path, help="alternate local config path")
+    parser.add_argument("--update-config", action="store_true", help="confirm and back up changes to an existing config")
+    parser.add_argument("--sheet-python", type=Path, help="base Python 3.10/3.11 for a new SheetSage2 venv")
+    parser.add_argument("--ffmpeg", type=Path, help="absolute path to a shared FFmpeg executable")
     parser.add_argument("--load-check", choices=("yue", "sheet"), help="optional large model load check")
     args = parser.parse_args()
     if args.doctor:
@@ -572,7 +675,13 @@ def main():
         if not stage:
             raise SystemExit("No stage selected")
     try:
-        installer = Installer(config_path=args.config, external=args.external_dir)
+        if WINDOWS and (sys.version_info[:2] not in ((3, 10), (3, 11), (3, 12)) or sys.maxsize <= 2**32):
+            raise RuntimeError("Use a native 64-bit Windows Python 3.10, 3.11, or 3.12 for this installer.")
+        installer = Installer(config_path=args.config, external=args.external_dir, update_config=args.update_config)
+        if args.ffmpeg:
+            if not args.ffmpeg.is_absolute() or not ffmpeg_probe(args.ffmpeg)["version"]:
+                raise RuntimeError("--ffmpeg must be an absolute path to a working FFmpeg executable")
+            installer.proposals["ffmpeg"] = str(args.ffmpeg)
         if installer.app_stage() is None:
             print("Application stage stopped by user choice")
             return 1
@@ -582,7 +691,7 @@ def main():
                 print("YuE2 stage stopped by user choice")
                 return 1
         if stage == "cover":
-            if installer.sheet_stage() is None:
+            if installer.sheet_stage(args.sheet_python) is None:
                 installer.config_stage()
                 print("SheetSage2 stage stopped by user choice")
                 return 1

@@ -34,6 +34,7 @@ class Config:
     sheetsage_python: str | None = None
     sheetsage_model: str | None = None
     abc_tools: str | None = None
+    ffmpeg: str | None = None
 
     def runtime(self):
         return {"python": self.python, "model": self.model, "vae": self.vae,
@@ -45,10 +46,10 @@ class Config:
 
 def load_config(path=ROOT / "config.local.json", *, test_engine=False):
     path = Path(path).resolve()
-    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw = json.loads(path.read_text(encoding="utf-8-sig"))
     allowed = {"python", "model", "vae", "device", "pipeline", "data_dir", "host", "port",
                "revision", "vae_revision", "cache_dir", "allowed_hosts",
-               "sheetsage_python", "sheetsage_model", "abc_tools"}
+               "sheetsage_python", "sheetsage_model", "abc_tools", "ffmpeg"}
     if set(raw) - allowed:
         raise ValueError(f"未対応の設定: {', '.join(sorted(set(raw) - allowed))}")
     for name in ("python", "model", "vae", "device"):
@@ -56,7 +57,7 @@ def load_config(path=ROOT / "config.local.json", *, test_engine=False):
             raise ValueError(f"{name} を指定してください")
     if not Path(raw["python"]).is_absolute():
         raise ValueError("python は絶対パスを指定してください")
-    for key in ("sheetsage_python", "sheetsage_model", "abc_tools"):
+    for key in ("sheetsage_python", "sheetsage_model", "abc_tools", "ffmpeg"):
         if raw.get(key) is not None and (not isinstance(raw[key], str) or not Path(raw[key]).is_absolute()):
             raise ValueError(f"{key} は絶対パスを指定してください")
     # Compare environment directories, not resolved Python symlinks (venvs share a binary).

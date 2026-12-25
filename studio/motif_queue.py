@@ -10,6 +10,7 @@ import subprocess
 import time
 
 from .motif_abc import analyze, integrate, validate
+from .platform_support import ffmpeg_executable
 from .storage import now, write_json
 
 
@@ -43,15 +44,22 @@ class MotifQueue:
         if not (math.isfinite(start) and math.isfinite(end) and 0 <= start < end <= duration and end - start <= 60):
             raise ValueError("invalid_interval: 音源区間は0.1〜60秒、音源の範囲内で指定してください")
         target = self._revision_dir(project) / "source_clip.wav"
-        command = ["/usr/bin/ffmpeg", "-nostdin", "-y", "-i", str(source), "-af",
+        executable = ffmpeg_executable(self.queue.config.ffmpeg, motif=True)
+        if executable is None:
+            raise ValueError("ffmpeg_missing: FFmpegが見つかりません")
+        command = [executable, "-nostdin", "-loglevel", "error", "-y", "-i", str(source), "-af",
                    f"atrim=start={start}:end={end},asetpts=PTS-STARTPTS", "-c:a", "pcm_s16le", str(target)]
         try:
-            proc = subprocess.run(command, capture_output=True, text=True, timeout=120)
+            self.queue._terminate()
+            self.queue._spawn_process(command, os.environ, protocol=False)
+            code = self.queue.process.wait(timeout=120)
         except FileNotFoundError as exc:
             raise ValueError("ffmpeg_missing: FFmpegが見つかりません") from exc
         except subprocess.TimeoutExpired as exc:
             raise ValueError("ffmpeg_timeout: 音源の切り出しがタイムアウトしました") from exc
-        if proc.returncode or not target.is_file() or target.stat().st_size == 0:
+        finally:
+            self.queue._terminate()
+        if code or self.queue.stopping.is_set() or not target.is_file() or target.stat().st_size == 0:
             raise ValueError("ffmpeg_failed: 音源区間の切り出しに失敗しました")
         digest = hashlib.sha256(target.read_bytes()).hexdigest()
         project.setdefault("stage", {})["clip"] = {"job_id": job["id"], "status": "completed", "sha256": digest,
@@ -68,10 +76,7 @@ class MotifQueue:
         settings = self.queue.covers.transcription_config()
         self.queue._terminate()
         self.queue.worker_state = "transcribing"
-        self.queue.process = subprocess.Popen([settings["python"], "-B", "-u", str(self.queue.config.root if hasattr(self.queue.config, "root") else Path(__file__).parents[1] / "transcribe_worker.py")],
-                                              cwd=Path(__file__).parents[1], env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", bufsize=1, start_new_session=True)
-        self.queue.stderr_thread = __import__("threading").Thread(target=self.queue._stderr, args=(self.queue.process,), daemon=True)
-        self.queue.stderr_thread.start()
+        self.queue._spawn_transcriber(settings)
         self.queue._send({"job_id": job["id"], "settings": settings, "audio": str(clip), "output": str(directory / "transcription")})
         event = self.queue._read()
         if event.get("type") == "error":
@@ -87,7 +92,7 @@ class MotifQueue:
             raise ValueError("transcription_empty: 採譜結果が空です")
         self.queue.covers.prepare(abc, "melody")
         motif_path = rev / "motif_score.abc"
-        motif_path.write_text(abc, encoding="utf-8")
+        motif_path.write_bytes(abc.encode("utf-8"))
         analysis = analyze(abc, self.queue.covers, project.get("conditions", {}).get("lyrics", ""))
         project.setdefault("stage", {})["transcribe"] = {"job_id": job["id"], "status": "awaiting_review", "sha256": hashlib.sha256(abc.encode()).hexdigest(), "warnings": event.get("warnings", []), "analysis": analysis}
         self._save(project)
@@ -132,7 +137,7 @@ class MotifQueue:
         motif = (rev / "motif_score.abc").read_text(encoding="utf-8")
         edited, manifest = integrate(base, motif, self.queue.covers, section=section, voice=voice, transform=transform, seed=seed)
         validation = validate(edited, self.queue.covers, base_abc=base, lyrics=project["conditions"].get("lyrics", ""))
-        (rev / "edited_score.abc").write_text(edited, encoding="utf-8")
+        (rev / "edited_score.abc").write_bytes(edited.encode("utf-8"))
         write_json(rev / "edit_manifest.json", manifest)
         write_json(rev / "validation.json", validation)
         project.setdefault("stage", {})["prepare"] = {"status": "awaiting_review", "manifest": "edit_manifest.json", "validation": "validation.json"}

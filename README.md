@@ -6,15 +6,26 @@ The application source does not include model weights, YuE2, SheetSage2, MERT, V
 
 ## Requirements
 
-- Linux is the documented target; the source was developed and checked on WSL2/Ubuntu. Other platforms have not been verified.
+- Use Linux, WSL2 Ubuntu, or native 64-bit Windows. Windows setup uses Python 3.11 by default. See the installation guide for the separate GPU and transcription requirements.
 - Python 3.10 is the version observed in the development environment. The app environment installs only the packages in `requirements.txt`.
 - YuE2 needs its own supported Python environment, PyTorch/CUDA setup, model weights, and VAE. Follow the current YuE2 setup documentation for its hardware requirements. GPU generation requires a compatible GPU and enough VRAM for the selected model and settings. CPU mode is useful for limited checks, but this project does not claim that CPU music generation is practical.
 - SheetSage2 transcription needs a separate Python environment, its model package and weights, MERT-v2-FullSong files, and a compatible GPU setup.
-- **FFmpeg 6.1.x with its shared libraries is required for Cover audio transcription and Motif.** Motif invokes **`/usr/bin/ffmpeg` specifically**; an executable elsewhere on `PATH` is not sufficient for Motif.
+- **Cover and Motif audio transcription require FFmpeg 6.1.x with shared libraries.** Set `ffmpeg` in the local config to choose an executable.
 
 The application has no account system or authentication. Keep it on localhost or a trusted private network. Do not expose it directly to the internet. LAN access requires deliberately configuring the listen host and allowed host names in `config.local.json`.
 
 ## Setup
+
+On native Windows, run the following from PowerShell. Install 64-bit Python 3.11 first, and follow the GPU prerequisites before selecting the YuE2 stage.
+
+```powershell
+.\setup.bat --stage app
+.\setup.bat --stage yue --update-config
+.\setup.bat --doctor
+.\run.bat
+```
+
+Use `--stage cover` if you need audio transcription. The optional `--update-config` prompts before applying suggested paths and backs up the existing configuration. [Windows installation and verification](docs/INSTALL.md#windows-native)
 
 Run the interactive setup from this directory. Choose app only, normal YuE2 generation, or the additional SheetSage2 setup for Cover/Motif transcription. Configuration key meanings, defaults, path rules, and LAN settings are described in the [configuration guide](docs/CONFIG.md):
 
@@ -26,7 +37,7 @@ Run the interactive setup from this directory. Choose app only, normal YuE2 gene
 ./setup.sh --doctor
 ```
 
-`--stage yue` includes the app stage, and `--stage cover` includes both app and YuE2 stages. The setup script shows sources, destinations, size estimates, and the action before downloads or package installation. It reuses detected environments and prints the paths needed by the app. It creates `config.local.json` only when that file is absent; when it already exists, the script preserves it and does not merge the new path suggestions. **After running later stages, manually copy the displayed `python`, `model`, `vae`, `abc_tools`, `sheetsage_python`, and `sheetsage_model` values into the matching keys in your existing `config.local.json`.** Do not replace the whole file; keep your other settings such as `host`, `port`, and `allowed_hosts`. FFmpeg 6.1.x installation is a separate administrator-managed step, and its version and shared libraries must be checked. See the [installation guide](docs/INSTALL.md) for examples and checks. Check each external artifact's terms and any required access with its provider.
+`--stage yue` includes the app stage, and `--stage cover` includes both app and YuE2 stages. Setup shows sources, destinations, and size estimates before installing anything. It reuses existing environments and prints the detected paths. Update matching keys manually or run with `--update-config` to confirm the suggested changes and save a backup. [Installation guide](docs/INSTALL.md)
 
 Start the app with:
 

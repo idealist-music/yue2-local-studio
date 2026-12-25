@@ -17,7 +17,7 @@
     $("motif-transcribe").disabled = !ready || current.stage?.clip?.status !== "completed";
     $("motif-plan").disabled = !ready || current.stage?.transcribe?.status !== "awaiting_review";
     $("motif-prepare").disabled = !ready || current.stage?.plan?.status !== "awaiting_review";
-    $("motif-generate").disabled = !ready || current.review?.status !== "reviewed";
+    $("motif-generate").disabled = !ready || !current.files?.edited;
     if (ready) {
       $("motif-style").value = current.conditions.style || "";
       $("motif-lyrics").value = current.conditions.lyrics || "";
@@ -72,8 +72,9 @@
   $("motif-prepare").addEventListener("click", async () => { try { current = await json(`/api/motifs/${current.id}/prepare`, {method: "POST", body: JSON.stringify({expected_revision: current.revision, section: $("motif-section").value, voice: $("motif-purpose").value, seed: $("motif-seed").value, transform: {}})}); $("motif-manifest").textContent = "モチーフを組み込みました。ABCを確認して生成できます。"; update(); } catch (e) { show(e.message); } });
   $("motif-generate").addEventListener("click", async () => {
     try {
-      const edited = await (await fetch(current.files.edited)).text();
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(edited));
+      const edited = await fetch(current.files.edited, {cache: "no-store"});
+      if (!edited.ok) throw new Error("成果物が見つかりません");
+      const digest = await crypto.subtle.digest("SHA-256", await edited.arrayBuffer());
       const sha = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
       current = await json(`/api/motifs/${current.id}/review`, {method: "POST", body: JSON.stringify({expected_revision: current.revision, confirmation: true, edited_sha256: sha, warnings_acknowledged: true})});
       current = (await json(`/api/motifs/${current.id}/generate`, {method: "POST", body: JSON.stringify({expected_revision: current.revision, submission_key: key()})})).project;

@@ -4,7 +4,7 @@
 
 ## 作成と更新
 
-必要なセットアップ段階を実行し、**Suggested config values**に表示された絶対パスを使います。セットアップは`config.local.json`がまだない場合だけ作成を提案し、既存ファイルへ新しい候補を自動で統合しません。既存の設定を残したまま、該当するキーを手動で追加・更新してください。設定ファイルがない場合は、次のようにテンプレートをコピーして使えます。
+必要なセットアップ段階を実行し、**Suggested config values**に表示された絶対パスを使います。`config.local.json` がなければセットアップで作成できます。既存ファイルは該当キーを手動で編集するか、`--update-config` を指定して確認・バックアップ後に更新します。設定ファイルがない場合は、次のようにテンプレートをコピーして使えます。
 
 ```bash
 cp config.example.json config.local.json
@@ -16,7 +16,7 @@ cp config.example.json config.local.json
 
 ## 設定項目
 
-以下のパスはLinux／WSLのパスです。`python`にはアプリの`.venv`ではなくYuE2用環境を指定します。YuEとSheetSage2には別々のPython環境が必要です。
+Windowsでは `D:/Music Tools/YuE/venv/Scripts/python.exe` のように絶対パスを指定します。JSONでバックスラッシュを使う場合は二重にします。`python` はYuE2用venvを指し、SheetSage2には別のvenvを指定します。`setup.bat --update-config` または `setup.sh --update-config` で、確認・バックアップ後に提案値を反映できます。
 
 | キー | 必須／既定値 | 説明 |
 | --- | --- | --- |
@@ -41,6 +41,7 @@ cp config.example.json config.local.json
 | `port` | `7860` | Webサーバーのポート。1～65535の整数です。WSL／Windowsのポート転送を使う場合は、実際の待受ポートと一致させてください。 |
 | `allowed_hosts` | `["127.0.0.1", "localhost", "[::1]"]` | HTTP Hostヘッダーで許可するホスト名・IPリテラルの一覧です。必要ならブラウザURLで使う名前・IPを追加します。接続元IPの制限やファイアウォールではなく、`"*"`は指定できません。 |
 | `cache_dir` | 任意。未設定 | YuEワーカーへ渡す任意のモデル／実行キャッシュディレクトリです。 |
+| `ffmpeg` | 任意。絶対パス | 切り出し・採譜に使うFFmpeg実行ファイル。例は `D:/Music Tools/ffmpeg/bin/ffmpeg.exe`。未指定時はPATHから探し、Linuxの切り出しでは先に `/usr/bin/ffmpeg` を確認します。 |
 
 固定revisionとpipeline設定を含むテンプレート全体は[`config.example.json`](../config.example.json)を参照してください。内部テスト専用の`engine`は設定可能なキーではありません。
 
@@ -48,7 +49,7 @@ cp config.example.json config.local.json
 
 通常生成ではYuE用の`python`、`model`、`vae`を設定します。セットアップは`abc_tools`も候補として表示しますが、`null`の場合にアプリが自動検出できる構成もあります。
 
-音源から採譜する場合は、`./setup.sh --stage cover`の出力にある`sheetsage_python`と`sheetsage_model`の値を設定します。SheetSage2のソース、モデル、venvはYuEとは分離し、公開用アプリの外に置いてください。ABCファイルを直接使うCoverではSheetSage2は不要です。Motifの音源区間切り出しには`/usr/bin/ffmpeg`にあるFFmpeg 6.1.xも必要です。詳しくは[INSTALL.ja.md](INSTALL.ja.md)を参照してください。
+音源採譜には、セットアップの `cover` 段階で表示される `sheetsage_python` と `sheetsage_model` を指定し、共有ライブラリ付きのFFmpeg 6.1.xを用意します。ABCファイルを直接使うCoverはSheetSage2の導入前から使えます。 [導入ガイド](INSTALL.ja.md)
 
 既存のJSONオブジェクトへ追加する値の例です（実際の絶対パスに置き換えてください）。
 

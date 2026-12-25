@@ -28,7 +28,7 @@ ACE-Music v1 Flashなどから書き出したABCの末尾に空行がある場�
 
 ## Motif機能で必要なFFmpeg
 
-Motifの音声切り出しは現在 `/usr/bin/ffmpeg` 固定です。FFmpeg 6.1と共有ライブラリの確認は[日本語導入ガイド](INSTALL.ja.md)を参照してください。Coverの採譜はこの固定パスを直接使いませんが、SheetSage2の音声処理に依存します。
+Motifの切り出しとSheetSage2の採譜で使う実行ファイルは `ffmpeg` で設定できます。音源採譜には共有ライブラリ付きFFmpeg 6.1を使います。 [日本語導入ガイド](INSTALL.ja.md)
 
 ## 保存データとプライバシー
 

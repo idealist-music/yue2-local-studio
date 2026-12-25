@@ -6,15 +6,26 @@ YuE2の生成ジョブと結果を管理するローカルWebアプリです。A
 
 ## 必要条件
 
-- 動作確認対象はLinux／WSL2 Ubuntuです。その他の環境は確認していません。
+- Linux、WSL2 Ubuntu、Windowsネイティブの64ビット環境に対応します。WindowsのセットアップはPython 3.11を標準とします。生成・採譜の要件は導入ガイドを参照してください。
 - アプリ環境はPython 3.10で動作確認しています。アプリ用環境には`requirements.txt`のパッケージのみを導入します。
 - YuE2には専用Python環境、PyTorch／CUDA、モデル重み、VAEが必要です。GPU生成には対応GPUと、モデル・設定に応じた十分なVRAMが必要です。CPUは限定的な確認用途であり、実用的な楽曲生成を保証しません。
 - SheetSage2で音源を採譜するには、別のPython環境、モデルパッケージと重み、MERT-v2-FullSong、対応GPUが必要です。
-- **Coverの音源採譜とMotifには、共有ライブラリを含むFFmpeg 6.1.xが必要です。** Motifは**`/usr/bin/ffmpeg`を直接実行**するため、PATH上の別の場所にあるだけではMotifで使えません。
+- **CoverとMotifの音源採譜には、共有ライブラリを含むFFmpeg 6.1.xが必要です。** 実行ファイルはローカル設定の `ffmpeg` で指定できます。
 
 アカウント機能や認証はありません。localhostまたは信頼できるプライベートネットワーク内で使用し、インターネットへ直接公開しないでください。LAN接続には、非公開の`config.local.json`で待受先と許可ホストを明示的に設定します。
 
 ## セットアップ
+
+Windowsネイティブでは、先に64ビット版Python 3.11を用意し、PowerShellで次を実行します。YuE2の導入前にGPU要件も確認してください。
+
+```powershell
+.\setup.bat --stage app
+.\setup.bat --stage yue --update-config
+.\setup.bat --doctor
+.\run.bat
+```
+
+音源採譜を使う場合は `--stage cover` を選びます。任意の `--update-config` は、確認後に既存設定をバックアップし、提案されたパスを反映します。 [Windowsの導入・確認手順](docs/INSTALL.ja.md#windows-native)
 
 このディレクトリで対話型セットアップを実行し、アプリのみ、YuE2通常生成、Cover／Motif用SheetSage2の各段階を選びます。設定項目の意味、既定値、パスの扱い、LAN設定は[設定ガイド](docs/CONFIG.ja.md)を参照してください。
 
@@ -26,7 +37,7 @@ YuE2の生成ジョブと結果を管理するローカルWebアプリです。A
 ./setup.sh --doctor
 ```
 
-`--stage yue`にはアプリ本体の導入も含まれ、`--stage cover`にはアプリとYuE2の導入も含まれます。セットアップは取得元、導入先、容量目安、実行内容を表示してから、ダウンロードやパッケージ導入を確認します。既存環境を検出・再利用し、アプリが必要とするパスを表示します。`config.local.json`がない場合は作成を提案しますが、**すでに存在する場合は値を保持し、表示したパスを自動追記しません**。後の段階を実行したら、表示された`python`、`model`、`vae`、`abc_tools`、`sheetsage_python`、`sheetsage_model`を既存設定の対応キーへ手動で反映してください。ファイル全体を置き換えず、`host`、`port`、`allowed_hosts`など他の設定は保持してください。FFmpeg 6.1.xは管理者による別途導入が必要で、版と共有ライブラリを確認します。コマンド例と設定サンプルは[導入ガイド](docs/INSTALL.ja.md)を参照してください。外部配布物の利用条件と必要なアクセス許可は、各配布元で確認してください。
+`--stage yue` はアプリ本体も導入し、`--stage cover` はアプリとYuE2を含みます。セットアップは取得元・導入先・容量を表示して確認し、既存環境を再利用します。設定候補を既存ファイルへ手動で反映するか、`--update-config` を指定して確認・バックアップ後に更新してください。 [導入ガイド](docs/INSTALL.ja.md)
 
 アプリの起動:
 

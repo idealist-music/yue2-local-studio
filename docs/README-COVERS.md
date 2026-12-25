@@ -28,7 +28,7 @@ Use `./setup.sh --stage cover` and the staged [installation guide](INSTALL.md). 
 
 ## FFmpeg requirement for Motif
 
-The Motif audio-clipping code currently invokes `/usr/bin/ffmpeg` directly. FFmpeg 6.1 and its shared libraries are documented in [INSTALL.md](INSTALL.md). Cover transcription does not use this fixed path but uses SheetSage2's audio stack. The FFmpeg path is fixed in the current release source.
+Set `ffmpeg` in the local configuration for Motif audio clipping and SheetSage2. Audio transcription uses FFmpeg 6.1 with shared libraries. [Installation guide](INSTALL.md)
 
 ## Saved data and privacy
 

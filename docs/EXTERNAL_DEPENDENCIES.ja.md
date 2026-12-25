@@ -72,7 +72,7 @@ MERTの対象revisionのライセンスには、チェックポイントの重�
 
 ## FFmpeg、Python、GPUソフトウェア
 
-Motifの音源区間切り出しは `/usr/bin/ffmpeg` を呼び出します。文書化および確認済みの導入ではFFmpeg 6.1を使用します。FFmpegは同梱されません。適用されるライセンスはビルドオプションやリンクされたコンポーネントによって異なる場合があるため、導入するビルドとベンダーの通知を確認してください。
+Motifの区間切り出しはFFmpeg、SheetSage2の音源採譜は共有ライブラリ付きFFmpeg 6.1を使用します。WindowsのCUDA導入には公式のWindows版PyTorchホイールを使います。FFmpegに適用される条件はビルドオプションやリンクされたコンポーネントによって異なるため、導入するビルドとベンダーの通知を確認してください。
 
 - FFmpeg公式ダウンロード: <https://ffmpeg.org/download.html>
 - FFmpegライセンス案内: <https://ffmpeg.org/legal.html>

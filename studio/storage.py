@@ -247,7 +247,7 @@ class Store:
         versions = db.execute("SELECT id,abc_path FROM score_versions WHERE song_id=?", (job_id,)).fetchall()
         version_ids = {row["id"] for row in versions}
         for row in versions:
-            if row["abc_path"] != f"score_versions/{row['id']}/score.abc":
+            if row["abc_path"].replace("\\", "/") != f"score_versions/{row['id']}/score.abc":
                 raise ValueError("譜面版の保存先を安全に確認できないため削除できません")
         exports = db.execute("SELECT id,source_version_id,state FROM midi_exports").fetchall()
         owned_exports = [row for row in exports if row["source_version_id"] in version_ids]
@@ -340,7 +340,10 @@ class Store:
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
                 if manifest.get("job_id") != stage.name or not isinstance(manifest.get("paths"), list):
                     raise ValueError("削除復旧情報が不正です")
-                paths = manifest["paths"]
+                paths = [relative.replace("\\", "/") for relative in manifest["paths"]
+                         if isinstance(relative, str)]
+                if len(paths) != len(manifest["paths"]):
+                    raise ValueError("削除用マニフェストのパスが不正です")
                 for relative in paths:
                     self._owned_delete_path(Path(relative))
                 with self.connect() as db:
@@ -362,7 +365,7 @@ class Store:
                         candidate = self._deletion_staging() / job_id
                         candidate.mkdir(exist_ok=False)
                         stage = candidate
-                        write_json(stage / "manifest.json", {"job_id": job_id, "paths": [str(path) for path in paths]})
+                        write_json(stage / "manifest.json", {"job_id": job_id, "paths": [path.as_posix() for path in paths]})
                         for index, relative in enumerate(paths):
                             self._owned_delete_path(relative).rename(stage / str(index))
                     for table, column, values in (("midi_imports", "id", plan["imports"]),
@@ -376,7 +379,7 @@ class Store:
                                (plan["group_id"], plan["group_id"]))
             except Exception:
                 if stage is not None and stage.exists():
-                    self._restore_deletion(stage, [str(path) for path in paths])
+                    self._restore_deletion(stage, [path.as_posix() for path in paths])
                 raise
             cleanup_pending = False
             if stage is not None:
@@ -527,7 +530,7 @@ class Store:
                         raise ValueError("譜面版が更新されています。最新の版を読み直してください")
                 db.execute("INSERT INTO score_versions VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                            (version_id, song_id, parent_version_id, source_job_id, now(), digest,
-                            str(path.relative_to(self.root)), dumps(conditions), dumps(validation),
+                            path.relative_to(self.root).as_posix(), dumps(conditions), dumps(validation),
                             dumps(edit_summary or {}), "ready"))
                 if expected_head is None:
                     db.execute("INSERT INTO score_heads(song_id,current_version_id) VALUES(?,?) ON CONFLICT(song_id) DO UPDATE SET current_version_id=excluded.current_version_id",
@@ -552,7 +555,10 @@ class Store:
         if not row:
             return None
         result = dict(row)
-        path = self.root / result["abc_path"]
+        relative = result["abc_path"].replace("\\", "/")
+        if relative != f"score_versions/{version_id}/score.abc":
+            raise ValueError("譜面スナップショットの保存先が不正です")
+        path = self.root / relative
         if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(self.root.resolve()):
             raise ValueError("譜面スナップショットがありません")
         abc = path.read_text(encoding="utf-8")

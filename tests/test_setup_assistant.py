@@ -63,7 +63,7 @@ class SetupAssistantTests(unittest.TestCase):
         helper.parent.mkdir(parents=True)
         helper.write_text("# test helper\n")
         (yue / "pyproject.toml").write_text('[project]\nname="yue2-infer"\n')
-        python = yue / "venv/bin/python"
+        python = setup.venv_executable(yue / "venv")
         python.parent.mkdir(parents=True)
         python.write_text("test")
         self.model(external / "YuE2-3B")
@@ -81,7 +81,7 @@ class SetupAssistantTests(unittest.TestCase):
              patch.object(setup, "probe", return_value=(runtime, runtime["module"])):
             self.assertEqual(installer.yue_stage(), python)
         self.assertEqual(installer.commands, [])
-        self.assertEqual(installer.proposals["abc_tools"], str(helper))
+        self.assertEqual(Path(installer.proposals["abc_tools"]), helper)
         self.assertEqual(installer.proposals["model"], str(external / "YuE2-3B"))
         with patch.object(setup, "python_probe", return_value={"python": [3, 10, 12], "packages": {"yue2-infer": "0.1.6"}}), \
              patch.object(setup, "probe", return_value=(None, "missing API")):
@@ -94,6 +94,8 @@ class SetupAssistantTests(unittest.TestCase):
         installer = RecordingInstaller(self.app, external=external)
         def fake_clone(command, *, cwd=None):
             installer.commands.append((command, cwd))
+            if command[1] != "clone":
+                return
             candidate = Path(command[-1])
             (candidate / "skills/yue2-music/scripts").mkdir(parents=True)
             (candidate / "pyproject.toml").write_text("[project]\n")
@@ -106,8 +108,10 @@ class SetupAssistantTests(unittest.TestCase):
         with patch.object(setup.shutil, "which", return_value="/usr/bin/git"):
             self.assertIsNone(installer.yue_stage())
         command, _ = installer.commands[0]
-        self.assertEqual(command[:3], ["git", "clone", "--depth"])
+        self.assertEqual(command[:3], ["git", "clone", "--no-checkout" if setup.WINDOWS else "--depth"])
         self.assertEqual(command[-2], setup.YUE_URL)
+        if setup.WINDOWS:
+            self.assertEqual(installer.commands[1][0][-1], setup.YUE_WINDOWS_COMMIT)
         self.assertTrue((external / "YuE" / "skills/yue2-music/scripts/abc_tools.py").exists())
 
     def test_existing_sheet_model_and_separate_venv_are_reused(self):
@@ -118,7 +122,7 @@ class SetupAssistantTests(unittest.TestCase):
         source.mkdir()
         (source / "__init__.py").write_text("")
         (source / "modeling_sheetsage2.py").write_text("# test\n")
-        python = external / "sheet-venv/bin/python"
+        python = setup.venv_executable(external / "sheet-venv")
         python.parent.mkdir(parents=True)
         python.write_text("test")
         yue_python = external / "YuE/venv/bin/python"
@@ -158,12 +162,13 @@ class SetupAssistantTests(unittest.TestCase):
         (venv / "pyvenv.cfg").write_text("home = /usr/bin\n")
         def complete_venv(command, *, cwd=None):
             installer.commands.append((command, cwd))
-            (venv / "bin").mkdir()
-            (venv / "bin/python").write_text("test")
+            exe = setup.venv_executable(venv)
+            exe.parent.mkdir()
+            exe.write_text("test")
         installer.execute = complete_venv
         with patch.object(setup.shutil, "which", return_value="/usr/bin/python3"):
-            self.assertEqual(installer.venv(venv, "python3", "test"), venv / "bin/python")
-            self.assertEqual(installer.venv(venv, "python3", "test"), venv / "bin/python")
+            self.assertEqual(installer.venv(venv, "python3", "test"), setup.venv_executable(venv))
+            self.assertEqual(installer.venv(venv, "python3", "test"), setup.venv_executable(venv))
         self.assertEqual(len(installer.commands), 1)
 
     def test_existing_config_is_preserved(self):
@@ -175,6 +180,19 @@ class SetupAssistantTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             installer.config_stage()
         self.assertEqual(config.read_text(), original)
+
+    def test_confirmed_config_update_backs_up_and_keeps_other_settings(self):
+        config = self.app / "config.local.json"
+        original = b'{"port": 7861, "data_dir": "library", "sheetsage_model": null}\n'
+        config.write_bytes(original)
+        installer = RecordingInstaller(self.app, config, self.root / "external", update_config=True)
+        installer.proposals["sheetsage_model"] = str(self.root / "external" / "new model")
+        installer.config_stage()
+        self.assertEqual(next(self.app.glob("config.local.json.*.bak")).read_bytes(), original)
+        saved = json.loads(config.read_text(encoding="utf-8"))
+        self.assertEqual(saved["port"], 7861)
+        self.assertEqual(saved["data_dir"], "library")
+        self.assertEqual(saved["sheetsage_model"], installer.proposals["sheetsage_model"])
 
     def test_exact_revision_in_existing_hf_cache_is_reused(self):
         cache = self.root / "hf-cache"
@@ -206,8 +224,8 @@ class SetupAssistantTests(unittest.TestCase):
     def test_sheet_stage_confirms_seeded_setuptools_reconciliation(self):
         external = self.root / "external"
         venv = external / "sheet-venv"
-        python = venv / "bin/python"
-        hf = venv / "bin/hf"
+        python = setup.venv_executable(venv)
+        hf = setup.venv_executable(venv, "hf")
         python.parent.mkdir(parents=True)
         python.write_text("test")
         hf.write_text("test")
@@ -245,10 +263,11 @@ class SetupAssistantTests(unittest.TestCase):
         self.assertIn("requirements.txt", pip_commands[-1][-1])
 
     def test_system_destinations_are_refused(self):
+        system = Path(os.environ["SystemRoot"]) if setup.WINDOWS else Path("/usr")
         with self.assertRaises(RuntimeError):
-            setup.Installer(self.app, external=Path("/usr/local/yue-test"))
+            setup.Installer(self.app, external=system / "yue-test")
         with self.assertRaises(RuntimeError):
-            setup.protect_write_target(Path("/etc/yue-test.json"))
+            setup.protect_write_target(system / "yue-test.json")
         self.assertEqual(setup.protect_write_target(self.root / "external"), self.root / "external")
 
 

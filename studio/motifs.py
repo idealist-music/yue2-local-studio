@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -15,6 +16,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import Field, StrictStr
 
 from .motif_abc import analyze, validate
+from .platform_support import ffmpeg_executable
 from .storage import ID_RE, dumps, now
 
 MAX_AUDIO = 100 * 1024 * 1024
@@ -134,7 +136,7 @@ def register_motif_routes(app, config, queue, get_job, public_job, submit):
     @app.get("/api/motifs/config")
     def motif_config():
         configured = bool(config.sheetsage_python and config.sheetsage_model and Path(config.sheetsage_python).is_file() and Path(config.sheetsage_model, "config.json").is_file())
-        return {"configured": configured, "ffmpeg": Path("/usr/bin/ffmpeg").is_file(), "max_audio_bytes": MAX_AUDIO,
+        return {"configured": configured, "ffmpeg": bool(ffmpeg_executable(config.ffmpeg, motif=True)), "max_audio_bytes": MAX_AUDIO,
                 "max_clip_seconds": 60, "max_motif_bars": 8, "audio_extensions": sorted(AUDIO_TYPES)}
 
     @app.get("/api/motifs")
@@ -184,7 +186,10 @@ def register_motif_routes(app, config, queue, get_job, public_job, submit):
         if not total:
             raise HTTPException(422, "空のファイルは使用できません")
         preview = root / "source" / "preview.wav"
-        proc = await asyncio.to_thread(subprocess.run, [config.python, "-B", str(Path(__file__).parents[1] / "audio_probe.py"), str(target), str(preview)], capture_output=True, text=True, timeout=60)
+        proc = await asyncio.to_thread(
+            subprocess.run, [config.python, "-B", str(Path(__file__).parents[1] / "audio_probe.py"), str(target), str(preview)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         if proc.returncode:
             raise HTTPException(422, "音源を読み取れません")
         try:
@@ -258,7 +263,8 @@ def register_motif_routes(app, config, queue, get_job, public_job, submit):
             result = validate(body.abc, queue.covers, base_abc=base.read_text(encoding="utf-8"), lyrics=data["conditions"].get("lyrics", ""))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        (rev / "edited_score.abc").write_text(body.abc, encoding="utf-8")
+        edited = body.abc.replace("\r\n", "\n").replace("\r", "\n")
+        (rev / "edited_score.abc").write_bytes(edited.encode("utf-8"))
         (rev / "validation.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
         data["stage"]["prepare"] = {"status": "awaiting_review", "validation": "validation.json"}
         store.save_motif(data)

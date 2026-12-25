@@ -48,7 +48,11 @@ def main():
     request = json.loads(sys.stdin.readline())
     job_id = request["job_id"]
     model = None
+    dll_handle = None
     try:
+        dll_directory = os.environ.get("STUDIO_FFMPEG_BIN")
+        # Retain the handle for the duration of the process.
+        dll_handle = os.add_dll_directory(dll_directory) if os.name == "nt" and dll_directory else None
         import torch
         settings = request["settings"]
         standalone_model_path = Path(settings["model"])
@@ -83,6 +87,8 @@ def main():
     finally:
         if model is not None:
             del model
+        if dll_handle is not None:
+            dll_handle.close()
         # A clean process exit, checked by the queue, is the GPU release boundary.
 
 

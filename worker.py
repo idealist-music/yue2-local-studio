@@ -116,6 +116,8 @@ def main():
     global ACTIVE
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, stop)
     pipe = None
     initial = json.loads(sys.stdin.readline())
     runtime = initial["runtime"]

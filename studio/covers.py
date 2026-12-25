@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -281,7 +282,8 @@ def register_cover_routes(app, config, queue, get_job, public_job, submit):
                 preview = Path(temp) / "preview.wav"
                 try:
                     proc = subprocess.run([config.python, "-B", str(ROOT / "audio_probe.py"), str(path), str(preview)],
-                                          capture_output=True, text=True, timeout=60)
+                                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+                                          env={**os.environ, "PYTHONIOENCODING": "utf-8"})
                     if proc.returncode:
                         raise ValueError(proc.stderr[-1500:])
                     info = json.loads(proc.stdout)

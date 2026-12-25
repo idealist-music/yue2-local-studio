@@ -1,8 +1,8 @@
 """Deletion API and storage safety checks; all data lives in a temporary directory."""
-from dataclasses import replace
 import hashlib
 from pathlib import Path
 import tempfile
+import sys
 import unittest
 from unittest.mock import patch
 import uuid
@@ -10,14 +10,14 @@ import uuid
 from fastapi.testclient import TestClient
 
 from studio.app import create_app
-from studio.config import ROOT, load_config
+from studio.config import Config, PIPELINE_DEFAULTS
 
 
 class SongDeletionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="studio-delete-")
-        self.config = replace(load_config(ROOT / "config.example.json"), data_dir=Path(self.temp.name), engine="test",
-                              allowed_hosts=("testserver", "localhost", "127.0.0.1"))
+        self.config = Config(sys.executable, "test", "test", "cpu", PIPELINE_DEFAULTS, Path(self.temp.name),
+                             engine="test", allowed_hosts=("testserver", "localhost", "127.0.0.1"))
         self.app = create_app(self.config)
         self.client_context = TestClient(self.app)
         self.client = self.client_context.__enter__()
